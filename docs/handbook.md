@@ -1,0 +1,662 @@
+# The owner's handbook
+
+How to run a business on Sleak Fix, day to day. It is written for whoever sits in the
+middle, so **"you" means the admin**: the business that takes the customer's job, finds
+the tradesman and answers for the work.
+
+For what the app is, start with the [README](../README.md). For every screen in order,
+see the [tour](tour.md). How it is built, defended and tested is in
+[architecture](architecture.md), [security](security.md) and [testing](testing.md), and
+every setting is in [configuration](configuration.md).
+
+**Contents:** [The three views](#the-three-views) ·
+[Links](#links) ·
+[On the map](#on-the-map) ·
+[Map, Board, Sheet](#map-board-sheet) ·
+[Finding somebody](#finding-one-tradesman-or-customer-among-many) ·
+[Prices and your margin](#prices-and-your-margin) ·
+[What each side agrees to](#what-each-side-agrees-to) ·
+[Getting paid](#getting-paid-by-customers) ·
+[Profiles](#profiles-what-a-customer-goes-on) ·
+[Portfolios](#a-portfolio-of-their-work) ·
+[Reviews](#reviews-both-ways) ·
+[Yes or no](#saying-yes-or-no) ·
+[ID checks](#id-checks) ·
+[Stages](#stages) ·
+[Paying tradesmen](#paying-tradesmen) ·
+[Accounts](#accounts) ·
+[Jobs from other tools](#adding-jobs-from-other-tools) ·
+[Your data](#where-your-data-lives) ·
+[Not built yet](#not-built-yet)
+
+## The three views
+
+| Who | How they get in | What they see |
+| --- | --- | --- |
+| **You (admin)** | `/admin` with the passcode | Every job, customer details, real addresses, every price. Add jobs, hand out links, accept a price. |
+| **Tradesman** | `/t/<their-name>-<random>` plus a 4-digit PIN, or their account if they have made one | Open jobs at a rough location (a few hundred metres off), photos and description, their own price. Never the customer, the address, anyone else's price, or what the customer pays. The address is released only to whoever gets the job. With an account: their invoices, bank details, saved details and their profile. |
+| **Customer** | `/c/<random token>`, valid until the date you chose, or their account | A short form to post one job with photos and video. Afterwards the same link shows their job on the map, how it's progressing, and each price as it comes in, as one total with your margin already in it, with a button to accept it. Next to each price: the tradesman's photo, whether their ID has been checked, their Google and Facebook reviews and how long their company has been going. Once the work is finished: what they owe, with a button to pay online and your details for a bank transfer. Never what a tradesman is paid, their name, or that there is a margin. With an account: every job of theirs, and a button to post another. |
+
+The pill at the top of your map (**Admin · Tradesman · Customer · ID checks**) switches
+to exactly what a chosen tradesman or customer sees. It loads their data through their
+own endpoints, so the preview can't differ from the real thing. Its fourth setting is
+your own list of [IDs to check](#id-checks).
+
+You can also do everything on their behalf: **Add job** for a customer who rang or was
+quoted in person, and **Add a price** on any job for a tradesman who texted you a figure.
+That is what makes it useful with nobody else signed up: every job the business takes on
+can be added, priced, given to one of your own team and followed through to paid, by you.
+
+### Links
+
+Open **Links & tradesmen** (top right).
+
+- **Customer links** take one job each and stop working on the expiry date you pick
+  (24 hours to 30 days). You can extend, revoke or delete one at any time. Once a job has
+  been posted the link becomes that customer's tracking page. *Copy message* and
+  *WhatsApp* give you a ready-written text to send.
+- **Tradesman links** are made from their business name plus a random ending, so a link
+  can't be guessed from the name. The PIN is the second lock: five wrong tries locks the
+  link for 15 minutes, then an hour, six hours, a day. You can see a PIN, issue a new one
+  (which signs them out everywhere), or switch a tradesman off.
+
+- **Tradesmen** and **Customers** each have a **Search** button, which narrows the list
+  with every letter, and an **Area** button with towns to tick. **See jobs** on anyone
+  lists their jobs, and can put just those on the map. For a tradesman that is their own
+  jobs, others they have priced, or open ones in their trade.
+- A customer is every job with the same account, mobile or email. A name alone never
+  joins two jobs, and if one customer's jobs have different names, all are shown.
+
+### On the map
+
+- A job's pin is its first photo. Hover for a preview, click for a bubble, **Open info**
+  for everything.
+- Jobs too close to draw separately share a stacked pin with a count. Click it to zoom in
+  until they part. Jobs on exactly the same spot (two customers in one postcode) can't
+  part, so their pin offers a short list to pick from instead.
+- **Select trades** opens a list to tick (a tradesman starts on their own, and the last
+  choice is remembered on that device). It and the search box filter the list and the map together.
+- The map updates itself every few seconds: a job a customer has just sent drops in
+  without a refresh.
+- On a computer with no graphics card (a remote desktop, a virtual machine, a preview
+  pane inside another app) the full map can't run, so the app switches by itself to a
+  simpler one drawn with ordinary image tiles. Same pins, same cards, same links; it
+  moves a whole zoom level at a time and its background is OpenStreetMap's standard map.
+  Add `?map=lite` or `?map=gl` to the address to try one or the other.
+
+Links are built from whatever address the app is being viewed at. While it runs on
+`localhost` the links only work on this machine; they become shareable once the app is
+hosted on a real domain.
+
+### Map, Board, Sheet
+
+The switch beside the Admin pill shows the same jobs three ways.
+
+- **Map**: where they are.
+- **Board**: a column for each stage and a card for each job. Moving a card to another
+  column is what moves the job on. There are three ways to move one: drag it; press the
+  hand on a card to pick it up, then press where it goes (the easy way on a phone); or
+  from the keyboard, Tab to a card, Space to pick it up, the arrow keys to choose a
+  column and Space to drop it. The toast that follows has an **Undo**.
+- **Sheet**: a row for each job, with what you pay, what you charge and the margin.
+  Press a heading to sort, a stage to filter, and **Export** for a spreadsheet of what
+  is showing. Click a figure under **You charge** to change it where it stands.
+
+Pressing a card or a row opens the job, the same window the map opens.
+
+### Finding one tradesman or customer among many
+
+On **Tradesman** or **Customer**, the dark box that says who you are looking as opens a
+finder where the job list was. It is built for there being hundreds of them.
+
+![The finder: every tradesman in the list and on the map, with towns and trades to tick](screenshots/admin-people.webp)
+
+- **The top line is a search**, and the list follows every letter. Type a name, a town,
+  a trade, or any mix. Every word has to fit, so `blackpool` is everybody in Blackpool,
+  `electrician` is every electrician in the country, and `blackpool electrician` is only
+  the ones who are both. It knows what people call a trade: `sparky`, `roofer`, `joiner`.
+- **Towns and trades can be ticked**, as many of each as you like, on top of what is
+  typed. The figure beside each one is how many people ticking it would show, given
+  everything else that is set.
+- **Tradesmen, Customers, or both.** The tradesman box starts on tradesmen and the
+  customer box on customers. Tick the other to see both together: who is in a town, and
+  who there wants what they do. A customer here is one job of theirs, and is found by
+  the work they want as well as by who they are.
+- **The map shows the same people**, as pins, in place of the jobs, and re-frames on
+  them as the list changes. A tradesman goes where their Google listing says they are
+  when a lookup has said, and otherwise where their postcode is. Somebody with neither
+  is in the list, marked *not on map*. People too close to draw apart share a pin with
+  a count, like jobs do.
+- **Press somebody in the list** to see the app as them. Press a pin for a card that
+  says who they are, with the same button on it. Escape, **Done** or the box itself puts
+  the finder away.
+
+### Prices and your margin
+
+Every price a tradesman sends has two figures: what the tradesman is paid, and what the
+customer sees. The customer's is the tradesman's (with any VAT they add) plus your usual
+margin, to the nearest pound. With a usual margin of 25%, a tradesman's £200 is shown to
+the customer as £250. Customers only ever see that one total.
+
+- **Change one price.** On the price's card in the job window, click the figure under
+  *The customer sees* and type a new one, or click the margin and type a percentage.
+  The customer's page follows within a few seconds, without them refreshing. *Back to*
+  your usual margin puts it on that again.
+- **Change the usual margin.** **⋯ → Usual margin**. Every price you haven't given a
+  figure of its own follows straight away. Prices already agreed don't move.
+- **The customer accepts.** Each price on their page has **Accept this price**. They say
+  how they are paying, tick six boxes ([What each side agrees to](#what-each-side-agrees-to))
+  and confirm the figure. It is agreed at the figure on their screen: if you or the
+  tradesman changed it a moment before, they are told the new figure instead and nothing
+  is agreed.
+- **Or you accept for them**, as if you had agreed it over the phone: **Accept this
+  price** on the card. You can type the figure you settled on. You can't tick their
+  boxes: their page asks them to confirm the price and the terms the next time they
+  open it, and your job window says it is waiting on them.
+- **Then the tradesman confirms.** Accepting a price moves the job to Awarded and gives
+  that tradesman the address. They press **Book it in**, tick seven boxes, and only then
+  is it In progress. (You can book it in for them; they are then asked to tick the boxes
+  themselves.) Two yeses: the customer's, then the tradesman's.
+- **Handle a job's prices yourself.** The switch at the top of a job's prices hides them
+  from that customer. They see how many are in and nothing else, and you agree the
+  price with them the way you always have.
+- A tradesman who changes their price keeps whatever margin you had set on it, so
+  putting a price up can't quietly eat your margin.
+- Once a price is accepted its figure is the record of what was agreed, and can't be
+  edited. **Choose again** reopens the job and forgets the agreement.
+- The numbering on the customer's page (*Price 1*, *Price 2*) is the order the prices
+  came in, and your cards carry the same numbers, so "I'll take price 2" on the phone
+  means the same thing at both ends.
+
+Only the tradesman's structured answers go to the customer (start date, whether
+materials are included, how long it takes). The note a tradesman writes is for you,
+and a "how long" that reads like a phone number or a web address is left out.
+
+### What each side agrees to
+
+The app runs on one arrangement, and every sentence in it is worded for that:
+**the customer's contract is with you** (Sleak Property Services). You do the work or
+have a tradesman do it as your subcontractor. The customer pays you, you pay the
+tradesman, and you answer to the customer for the work. Your margin is where the risk
+of that is priced in.
+
+| Who | When | What they tick |
+| --- | --- | --- |
+| Customer | Sending a job | That what they have said is accurate, and the work is theirs to arrange. |
+| Customer | Accepting a price | That they agree to the price, when it is due and the terms. That they have read and agree to the scope of works. That their contract is with Sleak Property Services. That they will pay on time and report problems promptly, which doesn't affect their legal rights. A private customer also chooses when the work should start. |
+| Tradesman | Booking a job in | That they will do it with reasonable care and skill, safely and legally. That they have read the customer's lists and agree to both scopes. That they are insured and qualified for it (Gas Safe for gas). That extras are agreed with you in writing first. That they will put their own work right and cover your reasonable losses. That they aren't paid without before and after photos or videos. That they won't take money from the customer, or arrange the job or extras privately. |
+
+- **Nothing is ticked for anybody.** Every box starts empty, and the button behind it
+  stays off until each has been pressed.
+- **A customer says how they are paying**, as a private customer or as a business, and
+  is told what follows from it beside the boxes. A private customer can cancel within
+  14 days and is charged modest interest if they pay late; a business has no
+  cooling-off and owes statutory interest and a fixed sum.
+- **A private customer has to say when the work should start**: as soon as possible,
+  or after their 14 days to cancel. It is never assumed. Work started inside those 14
+  days without the customer asking for it is work they needn't pay for if they cancel,
+  so the choice is theirs to make in so many words. If they choose to wait, your job
+  window and the tradesman's both show the first day it can start, and nothing is bought before it.
+  This right is the law: a box can't take it away. Asking for an early start means they
+  pay a fair share for what has been done if they cancel, and can't cancel once all the work is finished.
+- **Cancelling is free until the tradesman arrives for an agreed visit**, with a full
+  refund of anything paid. After that the customer pays a fair share of the price for
+  work done (nothing if none has been), and the full price once the job is complete.
+  There is no call-out, travel or set fee for cancelling. Inside a private customer's
+  14 days, work done is only charged for if they asked for an early start. Three steps
+  beside every price say so, and it has a box of its own. The app doesn't work out or
+  add a charge: you do, and show them how. **You** still pay a tradesman's fair costs
+  if they had set off.
+- **Alert Local Tradesman**: on every job's card on the map, and at the top of its window.
+  It texts up to 10 within 20 miles, for real, open jobs. Your own tradesmen who do that trade come
+  first (they need that trade on their profile, a mobile, and a postcode or Google listing) and are told to log in. An AI
+  agent (Claude), started by a webhook, finds the rest on Google, and the app adds
+  them to GoHighLevel and texts them a link to a page with the kind of work, the rough
+  area and all the job's photos and videos. It needs no PIN, so check the pictures first. Replies arrive in GoHighLevel.
+  It needs `T3_TRADES_WEBHOOK_URL`, `OUTREACH_AGENT_KEY` (32 characters or more),
+  `TRADES_FROM_NUMBER`, `PUBLIC_URL`, and the GoHighLevel and Google Places settings.
+- **You pay tradesmen within 14 days** of the job being finished and the photos being
+  uploaded, and aim for 1 to 7. The 14 days stand even if the customer hasn't paid.
+- **Abuse isn't tolerated, either way.** The terms say anyone found, on documented
+  evidence, to have been abusive is removed. Hear both sides and keep the evidence. To
+  remove somebody, use **Switch off** on a tradesman or an account, and revoke a customer's link.
+- **Each side says what is and isn't included.** The customer has to add at
+  least one photo or video (you don't, and can add them later with **Edit**) and lists what they want
+  included and left out. Each tradesman sends a scope with their price. Both see the
+  other's and agree to it, and copies are kept with what they agreed. Until a price is
+  accepted, the customer can change their lists, and each tradesman then has to check
+  their price before it can be accepted. Contact details, and tradesmen's prices and
+  names, are refused.
+- **The two sides agree a day and arrival time.** Once a price is accepted, either
+  suggests one and the other agrees or suggests another. It is booked once both agree and
+  the tradesman has pressed **Book it in**. Suggesting another time cancels the old one.
+- **Once it's booked, both can add it to a calendar** (Google, or a file for Apple, Outlook
+  and others), and both are texted: when it's booked, then 1 hour and 10 minutes before.
+  Texts stop if the visit is called off. The app doesn't text anyone to say so, and
+  calendar entries don't update by themselves. **What they agreed** shows each text and
+  any problem. A text is never sent twice, so one that fails isn't retried: ring them.
+- **Both sides agree the money goes through you.** The customer ticks that they'll pay
+  only you, and that money paid to the tradesman doesn't count. The tradesman ticks that
+  they won't take any.
+- **Only the person themselves can agree.** You can accept a price or book a job in for
+  somebody, and the job moves on, but nothing is written down as agreed by them. They
+  are asked to tick the boxes the next time they open the job. There is no button of
+  yours that does it.
+- **What they ticked is kept, word for word**, with the figure it was about, when, how
+  they got in and from which address: **What they agreed** in the job's window. The
+  sentences are the app's own. A request only ever says which boxes were ticked, so
+  nobody can be recorded as agreeing to something they weren't shown.
+- **The full terms are at `/terms` (customers) and `/terms/trades` (tradesmen)**, open to
+  anybody. They quote your payment terms as they stand today. **Have a solicitor read
+  both before you rely on them**: they were written to be fair and plain, not by a
+  lawyer.
+- **Jobs agreed before this was added are left alone.** Nobody is chased to tick
+  anything for a price that was accepted before there were boxes.
+
+### Getting paid by customers
+
+- **Nothing is asked for until the work is finished.** When a job is completed, the
+  customer's page shows what they owe and the day it is due by: the day
+  it is finished, unless you give them longer (**⋯ → Payment terms**).
+- **They pay online or by bank transfer.** Online means card, Apple Pay, Google Pay or,
+  for private customers and up to £4,000, Klarna, which decides who it accepts. Your
+  account details for a transfer are shown too, and you record a transfer yourself once it
+  arrives. The button takes them to Stripe's own payment
+  page and brings them back. The money goes to your Stripe account. The app never sees
+  a card number, and takes no figure from anybody: what is charged is what the job
+  owes, worked out on the server.
+- **A job is only ever marked as paid because Stripe said so.** Arriving back at the
+  "payment received" page proves nothing: the app asks Stripe each time. A customer who
+  pays and closes the tab is still marked as paid the next time you or they look.
+- **Money that reaches you another way is yours to write down**: **Record a payment** in
+  the job's window, with the date and a reference. It can be taken back if it was a
+  slip. A card payment can't: refund it in Stripe, then change what you are charging.
+- **What is asked for is what you are charging** (**You charge**, under Money), which
+  starts as the price they agreed. Change it and their bill follows.
+- **It only asks by itself where that is safe**: the customer was shown the price here,
+  and it was agreed after there were terms to agree to. For any other job (one whose
+  prices you kept hidden, one from before, a demo job) press **Ask for payment**
+  yourself, or don't. **Stop asking** takes the bill off their page.
+- **Paying late.** A job past its date shows as overdue to you both. Your window works
+  out what could be added: for a private customer, interest at your rate above the
+  Bank of England base rate (4% above to start with), for a business the statutory 8%
+  above base plus the fixed £40, £70 or £100. **Nothing is ever added by itself.** You
+  press **Add late charge**, the customer's bill shows it as a line of its own, and you
+  can take it off again. Don't add it to an amount somebody is disputing in good faith.
+- **Keep the base rate up to date** under **⋯ → Payment terms** when the Bank changes
+  it. The app keeps each change with its date, so interest is worked out at the rate
+  that applied on each day, and a business's rate is frozen at the last 30 June or
+  31 December as the law has it.
+- **A tradesman is told none of this**: not what the customer owes, not that they paid.
+  You pay the tradesman whether or not the customer has paid you.
+
+### Profiles: what a customer goes on
+
+The cheapest price isn't always the one a customer wants. Next to each price they are
+shown who is behind it, without being told who: a blurred photo, the first letter of
+the name, an **ID verified** tick, a **Public liability** tick, and up to four figures.
+
+| On the price | Where it comes from |
+| --- | --- |
+| A round photo, blurred until they accept | The tradesman adds it, and you pass it. It is shrunk and redrawn on their phone before it is sent. |
+| One letter, and a smudge where the rest of the name would be | The first letter of the business's name (or the person's, if they have no business name). The rest is not sent at all. |
+| **ID verified**, a blue tick. Hollow and grey when it isn't | You, once you have looked at the photo of their passport or driving licence and the selfie they sent ([ID checks](#id-checks)), or seen it in person. Nobody else can give it. |
+| **Public liability · £2m**, a red tick | Their insurance, once you have checked it against the certificate, and only until the day it runs out. Nothing is shown before or after. |
+| **G** ★ 4.8 (127) | Their Google listing: stars and how many reviews |
+| **f** ★ 4.6 (38) | Their Facebook page: stars and how many reviews |
+| **Y** ★ 4.7 (12) | Their Yell.com listing: stars and how many reviews |
+| **Ltd · 10 years** | Their company at Companies House: years since it was incorporated |
+
+- **The tradesman fills it in** from their account, under **Profile**. Each of the four
+  has a box and a magnifying glass: they type their business name, press it, and
+  pick their own from what comes up.
+- **Or you do it for them.** **Tradesmen → ⋯ → Profile and ID** is the same panel, with
+  three things only you can do: give the tick, confirm a link is really theirs, and type
+  figures in.
+- **Nothing a tradesman adds is shown to a customer until you have checked it.** Anybody
+  can point at a well-reviewed business that isn't theirs. A link they add waits, the
+  way bank details do, until you press **It's theirs**. Their card under Tradesmen turns
+  amber and says what there is to check. If they later point at a different listing, it
+  goes back to waiting.
+- **That goes for the photo too.** A picture can have a phone number or a van's
+  signwriting in it, and a customer isn't told who a price is from until the job is
+  theirs. A photo a tradesman adds waits until you press **It's fine**; a new one waits
+  again. One you add yourself is shown straight away.
+- **Yell's figures are typed in, and so are Facebook's until Facebook is connected**, by
+  you or the tradesman, because nothing looks them up. Yours are approved as you save
+  them. A tradesman's, and any change they make later, are hidden from customers until
+  you approve them. You can add or change them with the **pencil** beside the tick and
+  cross, anywhere those are. A tradesman can never type over figures a service gave.
+- **Google's and Companies House's are never typed by the tradesman.** Picking a result sends back only
+  which one it was; the stars, the count and the date are read from Google or Companies
+  House by the server, and read again about once a week.
+- **Where a search isn't connected**, nobody has to know their own link or company
+  number: the box takes the name of the business, just as typed, and keeps it for you to
+  find. (A link or a number works too, if they have it.) Their card says there is
+  something to check; in their profile a **Look it up** button opens Google Maps,
+  Facebook, Yell or Companies House with the name already searched for. Press **Change** to
+  paste the link you found, then add the figures. A customer sees nothing of it until
+  you have. That is how Yell always works, how Google and Companies House work until a
+  key is added, and how Facebook works until Meta has approved an app for it.
+  **⋯ → Connections** shows which are connected.
+- A company that has been dissolved or struck off shows nothing.
+- **Public liability insurance** is typed in: who it is with, how much it covers and the
+  day it runs out, with a photo of the certificate. A tradesman adds it under
+  **Profile**; you can add it for them with the pencil. Theirs waits for you, like
+  everything else they add. **The tick goes by itself the day after the cover runs
+  out**, and they are told to add the new policy. The certificate is yours to open and
+  nobody else's: its owner is told it has arrived and is not sent it back.
+- **While a customer is choosing, the photo is blurred and the name is one letter.** The
+  blurring is done on the server, which keeps a small blurred copy beside the photo: a
+  person can be seen in it, and no face, lettering or number plate can be made out.
+  That copy is all a customer's phone is sent. The clear photo isn't sent and then
+  hidden; it isn't sent. The same goes for the name: one letter is sent, and the smudge
+  after it is drawn, the same width for everybody.
+- **Once a price is accepted** the customer is told the business's name and sent the
+  clear photo, with the same tick and figures beside them. Only for the price they
+  accepted: the others stay as they were, and then go.
+- The tradesman's own profile shows them the blurred version, so they know what a
+  customer sees.
+
+A customer with a letter, a star rating, a review count and a number of years could,
+with some effort, work out who a tradesman is before accepting. The rest of the name
+and every link are kept back, so it is not handed to them, but it is not impossible
+either.
+
+### A portfolio of their work
+
+A tradesman can add up to 12 photos of work they have done, from **Profile**, and so can
+you for them. A customer choosing between prices can look through them next to the price,
+without being told whose they are.
+
+- **Each lot needs a box ticking**: that there is nothing personal in the photos. No phone
+  numbers, names, addresses, logos, number plates or faces. The words they ticked are kept
+  with each photo.
+- **Each photo waits for you.** These are shown to customers clear, not blurred, because
+  they show work, so you look first. One you add yourself is passed as you add it. A cross
+  needs a reason, which the tradesman is shown.
+- They are never sent to another tradesman, and they go when the tradesman is deleted.
+
+### Reviews, both ways
+
+Once a job is completed and the tradesman has submitted their photos of the work, each
+side can leave one review of the other: the customer rates the tradesman (quality,
+punctuality, communication, friendliness, tidiness) and the tradesman rates the customer
+(communication, friendliness, whether the job was ready, and whether it was as described).
+
+- **Stars count straight away. Words wait for you.** Words with a phone number, an email,
+  an address or either side's name in them are refused as they are typed in, and nothing
+  written is shown to anybody until you press **Show the words**.
+- **Nobody is named.** A customer reads a tradesman's reviews next to that tradesman's
+  price. A tradesman reads a customer's on any job of theirs they can see, beside one
+  letter of the customer's name.
+- There is no "pays on time": a tradesman is never told whether a customer has paid.
+- You can't leave a review for anybody.
+
+### Saying yes or no
+
+Each tradesman has seven things to check: ID, photo, public liability insurance,
+Google, Facebook, Yell and Companies House. Each has a green tick and a red cross, hollow until you choose. They are the
+same buttons wherever you open somebody: their card under **Tradesmen** (**Show
+checks**), **Profile and ID**, their name on a price in a job's window, **Profile and
+checks** on either map of people, **Checks** while you are seeing the app as them, and
+the ID review window (for everything but the ID, which that window decides itself).
+
+- **Tick**: done, and customers can see it. A link needs its figures first.
+- **Cross**: customers can't see it. The tradesman gets a red alert in the app, and
+  their Profile says what to do again. It isn't texted or emailed. Doing it again puts
+  it back to undecided.
+- Press a filled one again, or **Undo**, to go back.
+- **If they have sent ID pictures**, either button opens them first. If not, the tick
+  means you have seen it in person, and the cross asks them to send it.
+
+### ID checks
+
+A tradesman can get the blue tick without meeting you. In their **Profile** there are
+two boxes: a photo of their passport or driving licence, and a selfie. A marker beside
+the tick counts them in, grey at *0 of 2* and green from *1 of 2*.
+
+![The two pictures side by side, with three things to tick before the tick is given](screenshots/admin-id-review.webp)
+
+**ID checks**, the fourth setting of the pill, is your list of who has sent something
+and hasn't got the tick yet. The number on it is how many have sent both and are
+waiting on you. Like jobs, it can be looked at three ways:
+
+![The list of ID checks: who has sent something, and how far each has got](screenshots/admin-id-checks.webp)
+
+- **Map**: a pin for each of them where they are, coloured by how far they have got, and
+  the list beside it.
+- **Board**: four columns. **Part sent** (one picture in), **Ready to check** (both in,
+  yours to look at), **Sent back** (asked to send them again) and **Verified** (ticked
+  in the last two weeks, so there is something to look back at).
+- **Sheet**: a row each, to sort, search and filter by stage.
+
+Pressing somebody opens their two pictures side by side, with their profile photo to
+hold against them. Press a picture to see it as big as the screen allows.
+
+- **Verify** is greyed out until you have ticked three lines: it is a passport or a
+  photocard licence and hasn't run out; the face on it is the face in the selfie; the
+  name on it is the name you have for them.
+- **Send back** asks why (too blurred, part cut off, the selfie doesn't match, run out,
+  not a passport or licence, the name is wrong) and takes a line of your own. They are
+  told, in those words, and asked to send both again.
+- A card can be dragged to **Verified** or **Sent back** on the board. That opens the
+  same window: the tick is only ever given with the pictures in front of whoever gives it.
+- **I've seen their ID**, in a tradesman's own profile, still gives the tick straight
+  away for somebody whose passport you have looked at in person. Anything they had sent
+  in is deleted when you press it.
+
+What happens to the pictures:
+
+- **Both are deleted the moment you decide**, either way. All that is kept of a check is
+  the tick, the day it was given and a line in the activity list.
+- **Anything nobody has decided on is deleted after 30 days**, and the tradesman is
+  shown the date. So is anything sent by somebody you delete.
+- **Only you are ever sent one.** The tradesman is told a picture has arrived and is
+  never shown it again; there is no address they, a customer or another tradesman can
+  load it from. Sending one needs their account: a four-digit PIN is not enough.
+- **They are encrypted before they touch the disk**, in a folder of their own
+  (`data/id-checks/`), under names that say nothing about whose they are.
+
+A person looking at two photos is not the same as a checking service: it proves that
+somebody has a document with that face on it, not that the document is real. See
+[Checking ID with a service](configuration.md#checking-id-with-a-service).
+
+### Stages
+
+| Stage | What it means | What moving a job here does |
+| --- | --- | --- |
+| **Paused** | Not shown to tradesmen | Hides it. Prices already sent are kept. |
+| **Open** | On the map, collecting prices | Coming back from a later stage hands every price back as live, so you can choose again. |
+| **Awarded** | A price has been accepted, by the customer or by you for them | Asks whose price the customer has agreed to, if nobody has it yet. They get the full address. |
+| **In progress** | The tradesman has confirmed | They can do this themselves with **Book it in**. |
+| **Completed** | The work is done | Raises the tradesman's invoice, and asks the customer to pay ([Getting paid by customers](#getting-paid-by-customers)). They can do this themselves with **Mark as finished**. |
+| **Paid** | Finished and the tradesman settled | Asks for the date and reference, and marks the invoice as paid. (Whether the customer has paid you is shown in the job's window, not by a stage.) |
+
+Archived jobs are kept but taken off the map and the board; **Archive** on the board
+shows them, and bringing one back puts it where it was. A paid job can only go back to
+Completed (which undoes the payment), so a settled job can't be reopened by a slip of
+the hand.
+
+A tradesman who can't do a job after all presses **I can't do it**: their price is
+withdrawn, everyone else's is live again, and the job is back on the map.
+
+### Paying tradesmen
+
+- An invoice (`INV-1001` and up) is raised when a job that was awarded to somebody is
+  completed. It is for the agreed price, with VAT worked out from how they priced it:
+  none, already included, or 20% on top.
+- **Nothing here moves money to a tradesman.** You pay from your bank as usual. **Record
+  payment** writes down the date and the reference, so you and the tradesman both have it.
+- **No photos, no payment.** A tradesman is told when they book a job in that they aren't
+  paid until they have uploaded before and after photos or videos of the work (choose
+  them or drag them on; up to 12 each half, 7 of them videos of up to 700 MB), and press
+  **Submit** when they are all in. They can then send their invoice from their account:
+  **Upload your invoice**, or **Auto-generate invoice** from their saved details. You
+  download it from **Invoices** or the job. They add them from
+  the job. When you record their payment you are shown whether both are in; if not, you
+  have to tick **Pay anyway**. The rule is yours to waive, never to forget. The photos
+  are in the job's window under **Before and after photos and videos**: yours and theirs to see,
+  and nobody else's.
+- You can correct an invoice's amount until it has been paid.
+- **Bank details** can be entered by the tradesman in their account, or by you under
+  **Tradesmen → Payment details**. Details a tradesman enters or changes show as **to
+  check** until you press **I've checked these with them**. Ring them first, on a
+  number you already have: changing where money is sent is exactly what somebody with a
+  stolen login would do. Details you type in yourself are taken as checked.
+- **What you charge** is filled in with the agreed figure when a price is accepted. You
+  can change it afterwards (extras, a discount) and that stays with you: the customer
+  goes on seeing the figure they agreed, and no tradesman is ever sent either. The
+  margin is what you charge less what you pay.
+- VAT here is plain 20%. CIS deductions and the VAT reverse charge for construction are
+  not worked out: change the amount by hand where they apply, and ask your accountant
+  how they should be handled.
+
+### Accounts
+
+Nobody needs one. Links and PINs do everything they did before. An account is a second
+way in, with an email and a password, that also remembers things.
+
+- **A tradesman** makes one from their link once their PIN is in: their initials, top
+  right, or the foot of the job list. Their name and business are filled in from what
+  you entered. After that they can sign in at `/account` on any device and land on
+  their own map. Behind the account are their invoices, bank details and the details
+  they keep on file (address, VAT number, UTR). A PIN alone never opens these: it is
+  four digits, and this is where the money goes.
+- **A customer** makes one from their tracking page after sending a job (**Save your
+  details**). From then on `/account` lists every job of theirs, and **Post a job**
+  needs no link.
+- **There is no open sign-up.** An account can only be made from a link you have
+  already handed out.
+- **Two codes, one to the email and one to the mobile.** Sending the form doesn't make
+  the account. A six-digit code goes to the email address and a different one is texted
+  to the mobile, and the account exists once both have been typed in. Each code gets
+  five tries, and a new one can be asked for three times. Only UK mobiles are texted.
+- **The text goes to the mobile you already have for them.** For a tradesman that is
+  the number on their card under Tradesmen. For a customer it is the one they gave with
+  their job. The form shows it with most of it hidden (`07••• •••123`) and there is
+  nowhere to type another: holding a tradesman's link and PIN is all it takes to ask
+  for an account, and a code that went wherever the asker said would prove nothing. If
+  their number has changed, change it on their card first.
+- **If you have no mobile for them, they can type one, and its code comes to you.** It
+  is never sent by itself, even when a sending service is connected. You are shown the
+  number in red, with the one you do have (a landline, say) beside it, so you can ring
+  them before you pass anything on.
+- **The app makes the codes and checks them. A service only carries them.** Each code
+  is made here, kept here as a scrambled copy that can't be read back, and compared
+  here with what the person types. Nothing is asked of GoHighLevel, Twilio or anybody
+  else about whether a code is right.
+- **GoHighLevel sends them, to people who are already in your contacts there.** For a
+  text, the mobile on file has to be a contact's own number; for an email, the address
+  has to be a contact's own. The message then shows in that contact's conversation
+  like any other. Unless `GHL_ADD_CONTACTS=1` is set (see [Settings](configuration.md)), the app adds nobody: a
+  contact added from outside can set off the automations that run on a new lead, and a
+  tradesman making an account is not a lead. Anybody who isn't a
+  contact gets their code from you, as below. To have somebody's codes sent for you,
+  add them in GoHighLevel yourself, with the same mobile and email.
+- **A code GoHighLevel couldn't send comes to you instead.** GoHighLevel takes a message
+  and only says afterwards whether it went, so the app asks after each one a couple of
+  seconds later. One it has given up on (an account has a daily limit on texts, and
+  somebody may have asked not to be texted) is treated as not sent. A text that fails
+  later than that, because a phone is off for days, isn't caught: the person can ask for
+  a new code, and that contact's conversation in GoHighLevel shows what happened to it.
+- **Whatever nothing could send, you pass on.** An amber marker with
+  a key appears at the top of your screen when somebody is waiting, and takes you to
+  **Accounts → Waiting for their codes**. Each code has **Email it**, **Text it** and
+  **WhatsApp** buttons that open a message to the address it belongs to. Use the
+  buttons: a code only proves the address is theirs if that is where it went. Never
+  read one out to somebody who rings. Each one says whose link it came through. The
+  **×** removes a sign-up, for somebody you don't know or who has given up; they can
+  start again from their link.
+- **Codes you pass on last a day; codes a service sends last 15 minutes.** You may not
+  see a sign-up for hours, so the person is told they needn't wait: they can close the
+  page, and the boxes are there when they open the same link again on the same device.
+  A code a service sent is never shown to you here. (One sent through GoHighLevel can
+  be read in that contact's conversation there, by anybody who can sign in to it.)
+  See [Settings](configuration.md).
+- Passwords are stored as one-way hashes. You never see or set one. For a forgotten
+  password, **Accounts → Make a password reset link** and send it to them yourself; it
+  works once, for a day.
+- Eight wrong passwords in a row pause sign-in on that account for fifteen minutes.
+- Under **Accounts** you can switch one off (it is signed out everywhere; their link
+  still works) or remove it (only the sign-in goes; jobs, prices, invoices and bank
+  details stay).
+
+## Adding jobs from other tools
+
+Developers and tools (including Claude) can add jobs, with photos and videos, through an API.
+
+1. Go to **⋯ → API keys** and make a key for each person or tool. It's shown once. **Copy the
+   developer guide** copies everything they need to send with it. Never put a key in Git.
+2. They follow the guide, or use [`scripts/post-job.mjs`](../scripts/post-job.mjs). It's one file
+   that only needs Node:
+
+   ```bash
+   SLEAKFIX_API_KEY=sfk_... node scripts/post-job.mjs job.json photo.jpg video.mp4
+   ```
+
+3. The job arrives **paused**, so tradesmen can't see it until you've checked it and put it
+   live. A request can send `"status": "open"` to skip that.
+
+Each job needs an `externalId` saying where it came from, like `ghl:<message id>`. The same one
+never makes a second job. A key can add jobs and check the ones it added, and nothing else. Each
+can add 50 jobs a day. Turning one off stops it straight away and leaves its jobs alone.
+
+The API doesn't connect to GoHighLevel itself. Whoever is posting the job (a developer's
+automation, or Claude when asked) reads the message there, downloads its files, and sends them here.
+
+## Where your data lives
+
+Everything the app stores is in the `data/` folder (not in git), apart from videos once
+Cloudflare R2 is connected:
+
+- `data/sleakfix.db`: the database (SQLite)
+- `data/uploads/`: photos and videos
+- `data/id-checks/`: the pictures of ID that are waiting for you to look at them,
+  encrypted. Usually empty: a picture is deleted when you decide, and after 30 days if
+  you haven't. (`ID_CHECKS_DIR` moves it, and where `data/` is backed up it should: see below.)
+- `data/secret.key`: the key that signs sessions and encrypts PINs, bank details and
+  those pictures
+
+Back up that folder and you have backed up the app. Delete it and the app starts fresh
+with the demo data. Keep the key with the database: without it, stored PINs and bank
+details can't be read back and would have to be entered again.
+
+Videos move out once Cloudflare R2 is connected (the `R2_*` settings in
+[configuration](configuration.md)). Each real job's videos are copied to a private bucket
+and to a second, locked one that is their backup, and a video is deleted from this server
+only when both copies have been checked against it. Every before and after photo and
+video is copied there as well, and kept for six months after the job is finished, or
+longer while its invoice is unpaid. `scripts/get-backup.mjs` gets files back out of the
+backup. Without R2, videos stay in `data/uploads/`, and are only as safe as your backup
+of that folder.
+
+Pictures of ID are the one thing that should *not* be in a backup: deleting one means
+nothing if a copy from ten minutes ago is kept for a month. Left inside `data/`, a
+backup of the folder would hold whatever was waiting when it was taken, encrypted, with
+the key beside it. So where `data/` is backed up, set `ID_CHECKS_DIR` to somewhere that
+isn't. Nothing is lost by leaving it out: a picture that goes missing is one a tradesman
+is asked to send again.
+
+## Not built yet
+
+- Sending a customer their link automatically (today it drafts the message and you send it).
+- Notifications when a job or price arrives, or when a customer accepts one (the map and the
+  customer's page update themselves every few seconds while open, and it is in your activity list).
+- Emailing anything but the sign-up code: a password reset is still a link you pass on.
+- ID checks by a service (Stripe Identity, Yoti and the like). The tick is given by you, from two photos or in person.
+- Staff sign-ins. Everybody who checks IDs or does anything else as the admin uses the one passcode, and the activity list can't say which of them it was.
+- Reading Facebook ratings automatically, until Meta has approved an app for it.
+- Open sign-up. An account can only be made from a link you have sent.
+- Sending money to a tradesman, and refunding a customer: both are done at your bank or
+  in Stripe, and written down here.
+- Emailing a customer what they agreed to, a receipt (Stripe sends its own), or a
+  reminder that a payment is due.
+- Written approval of extras with a new price, a record of a dispute, and a button for
+  the customer to say the work is finished. Today these are a conversation with you.
+- Showing the customer the before and after photos.
+- CIS deductions and the VAT reverse charge on an invoice.
+- Videos over 700 MB. Bigger ones than 8 MB are sent in parts, because Cloudflare turns away
+  any request over 100 MB. Uploads stop when the server is down to its last 5 GB of space.
+- Restoring a deleted job with one button. `scripts/get-backup.mjs` gets its videos, and its before and after photos, out of the backup.
+- Vetting documents other than public liability insurance (Gas Safe and the like). An insurance certificate has to be a photo or a screenshot: a PDF isn't taken.

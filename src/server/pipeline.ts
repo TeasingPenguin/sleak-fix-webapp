@@ -1,0 +1,210 @@
+import { JOB_STATUS_IDS, isWonStatus, type JobStatus } from "@/lib/categories";
+import type { PaymentInput } from "@/lib/schemas";
+import { checkMove, stageOf, type Movable, type StageId } from "@/lib/stages";
+import { recordBooked, tradesmanAgreement, type Signer } from "./agreements";
+import type { Db, InvoiceRow, JobRow, QuoteRow, TradesmanRow } from "./db";
+import { AppError, badRequest, conflict } from "./errors";
+import { logEvent } from "./events";
+import { dropUnpaidInvoice, ensureInvoice, invoiceForJob, payInvoice, unpayInvoice } from "./invoices";
+import { FORGET_WINNER, requireJob, restoreTarget, setJobStatus } from "./jobs";
+import { askWhenFinished } from "./payments";
+import { awardQuote, quoteFor } from "./quotes";
+
+/**
+ * Moving a job along: the one place where a job's status, its prices and its
+ * invoice are changed together, so they can't fall out of step.
+ *
+ * The admin moves jobs between stages (the board, the sheet and the buttons in
+ * the job window all end up in `moveJob`). The tradesman who has a job can
+ * confirm it, hand it back, or say it is finished.
+ */
+
+const statusOf = (job: JobRow): JobStatus => ((JOB_STATUS_IDS as readonly string[]).includes(job.status) ? (job.status as JobStatus) : "open");
+
+function movable(db: Db, job: JobRow, invoice: InvoiceRow | undefined): Movable {
+  const live = db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE job_id = ? AND status = 'submitted'").get(job.id) as { n: number };
+  return { status: statusOf(job), invoice: invoice ?? null, hasWinner: Boolean(job.awarded_quote_id), livePrices: live.n, archivedFrom: job.archived_from };
+}
+
+/** The stage a job is in right now. */
+export function stageOfJob(db: Db, job: JobRow): StageId {
+  return stageOf({ status: statusOf(job), invoice: invoiceForJob(db, job.id) ?? null });
+}
+
+export type Payment = {
+  /** When the money was sent. */
+  paidAt: number;
+  /** The reference on the bank transfer, or a note such as "cash". */
+  ref: string;
+  /** Set when the admin is paying a tradesman whose before and after photos aren't in, knowing they aren't. */
+  withoutPhotos?: boolean;
+};
+
+/** Turns what the payment form sends into a payment. A date with no time is taken as midday, so it reads as that day anywhere in the UK. */
+export function toPayment(input: PaymentInput, now: number): Payment {
+  const paidAt = input.paidOn ? Date.parse(`${input.paidOn}T12:00:00Z`) : now;
+  if (paidAt > now + 36 * 3_600_000) throw badRequest("That date is in the future.", { paidOn: "That date is in the future" });
+  return { paidAt, ref: input.ref, withoutPhotos: input.withoutPhotos };
+}
+
+/**
+ * Moves a job to a stage and does whatever that stage implies.
+ *
+ * - Into Awarded or In progress with nobody chosen yet: `quoteId` says whose
+ *   price to accept, as if agreed with the customer over the phone, and
+ *   `customerPricePence` what they agreed to pay (left out, it is that price's
+ *   own figure). Without `quoteId` the move is refused with `needs_winner`.
+ * - Into Completed: the tradesman's invoice is raised, and the customer is asked to pay where that is the app's to do.
+ * - Into Paid: the invoice is marked paid, which needs `payment`.
+ * - Back out of Completed: the unpaid invoice is taken away again.
+ * - Back to Open or Paused: every price is live again and the agreement is forgotten.
+ */
+export function moveJob(db: Db, jobId: string, to: StageId, options: { now: number; quoteId?: string; customerPricePence?: number; payment?: Payment }): JobRow {
+  const { now } = options;
+  return db.transaction((): JobRow => {
+    let job = requireJob(db, jobId);
+
+    // Out of the archive: back to where it was first, then on from there.
+    if (job.status === "archived" && to !== "archived") {
+      job = setJobStatus(db, job.id, restoreTarget(job), now, { summary: `${job.ref} ${job.title} was restored` });
+      if (job.status === "completed") ensureInvoice(db, job, now);
+    }
+
+    const invoice = invoiceForJob(db, job.id);
+    const state = movable(db, job, invoice);
+    const check = checkMove(state, to);
+    if (check.kind === "same") return job;
+    if (check.kind === "blocked") throw conflict(check.reason, "move_blocked");
+
+    if (check.kind === "needs_winner") {
+      if (!options.quoteId) throw new AppError(409, "needs_winner", "Choose which price to accept.");
+      // A price can only be accepted on an open or paused job.
+      if (job.status !== "open" && job.status !== "paused") job = setJobStatus(db, job.id, "open", now);
+      job = awardQuote(db, job.id, options.quoteId, now, { by: "admin", pricePence: options.customerPricePence });
+    }
+
+    switch (to) {
+      case "archived":
+        return setJobStatus(db, job.id, "archived", now);
+
+      case "paused":
+      case "open":
+      case "awarded":
+      case "in_progress":
+        job = setJobStatus(db, job.id, to, now);
+        dropUnpaidInvoice(db, job.id);
+        return requireJob(db, job.id);
+
+      case "completed":
+        // Dragged back from Paid: the job stays finished, the payment is undone.
+        if (invoice?.status === "paid" && job.status === "completed") {
+          unpayInvoice(db, invoice.id, now);
+          return requireJob(db, job.id);
+        }
+        job = setJobStatus(db, job.id, "completed", now);
+        ensureInvoice(db, job, now, "admin");
+        askWhenFinished(db, job, now);
+        return requireJob(db, job.id);
+
+      case "paid": {
+        if (!options.payment) throw new AppError(409, "needs_payment", "Say when it was paid and with what reference.");
+        job = setJobStatus(db, job.id, "completed", now);
+        askWhenFinished(db, job, now);
+        const due = ensureInvoice(db, job, now, "admin");
+        if (!due) throw conflict("Nobody has been awarded this job, so there's nobody to pay.", "move_blocked");
+        if (due.status !== "paid") payInvoice(db, due.id, options.payment, now);
+        return requireJob(db, job.id);
+      }
+    }
+  })();
+}
+
+/* ------------------------------ the tradesman's side ------------------------------ */
+
+const tradeName = (t: TradesmanRow) => t.business_name || t.name;
+
+/** This tradesman's accepted price on a job that is theirs, or an error saying it isn't. */
+function requireWon(db: Db, job: JobRow, tradesman: TradesmanRow): QuoteRow {
+  const quote = quoteFor(db, job.id, tradesman.id);
+  if (!quote || quote.status !== "accepted" || job.awarded_quote_id !== quote.id || !isWonStatus(job.status)) {
+    throw conflict("This job isn't yours.", "not_yours");
+  }
+  return quote;
+}
+
+/** The boxes a tradesman ticked, and how they were let in. */
+export type Signed = { ticked: readonly string[]; signer: Signer };
+
+/**
+ * The tradesman saying yes to a job they have been awarded. It moves to In
+ * progress. When it is the tradesman themselves, it only moves once they have
+ * ticked every box (`signed`), and the two are written down together. The
+ * admin can still book a job in for somebody; that tradesman is then asked to
+ * tick the boxes the next time they open it (`agreeToJob`).
+ */
+export function confirmJob(db: Db, job: JobRow, tradesman: TradesmanRow, by: "tradesman" | "admin", now: number, signed?: Signed): JobRow {
+  const quote = requireWon(db, job, tradesman);
+  if (job.status !== "awarded") return job;
+  return db.transaction((): JobRow => {
+    if (by === "tradesman") recordBooked(db, job, tradesman, quote, signed?.ticked ?? [], signed?.signer ?? { via: "pin", address: "", agent: "" }, now);
+    return setJobStatus(db, job.id, "in_progress", now, {
+      actor: by,
+      summary: by === "admin" ? `You confirmed ${job.ref} ${job.title} for ${tradeName(tradesman)}` : `${tradeName(tradesman)} confirmed ${job.ref} ${job.title} and agreed to the terms`,
+    });
+  })();
+}
+
+/** A tradesman ticking the boxes for a job that was booked in for them. Only ever the tradesman: nobody can agree on their behalf. */
+export function agreeToJob(db: Db, job: JobRow, tradesman: TradesmanRow, signed: Signed, now: number): JobRow {
+  const quote = requireWon(db, job, tradesman);
+  if (job.status === "awarded") throw conflict("Book the job in first.", "not_booked");
+  if (tradesmanAgreement(db, job)) return job;
+  db.transaction(() => {
+    recordBooked(db, job, tradesman, quote, signed.ticked, signed.signer, now);
+    logEvent(db, { type: "job.terms", actor: "tradesman", jobId: job.id, tradesmanId: tradesman.id, summary: `${tradeName(tradesman)} agreed to the terms for ${job.ref} ${job.title}` }, now);
+  })();
+  return requireJob(db, job.id);
+}
+
+/**
+ * The tradesman giving a job back before the work is done. Their price is
+ * withdrawn, everyone else's is live again, and the job is back on the map for
+ * the admin to choose somebody else.
+ */
+export function handBackJob(db: Db, job: JobRow, tradesman: TradesmanRow, by: "tradesman" | "admin", now: number): JobRow {
+  const quote = requireWon(db, job, tradesman);
+  if (job.status === "completed") throw conflict("This job is finished, so it can't be handed back.", "job_closed");
+  db.transaction(() => {
+    db.prepare("UPDATE quotes SET status = 'submitted', updated_at = ? WHERE job_id = ? AND status = 'declined'").run(now, job.id);
+    db.prepare("UPDATE quotes SET status = 'withdrawn', updated_at = ? WHERE id = ?").run(now, quote.id);
+    db.prepare(`UPDATE jobs SET status = 'open', ${FORGET_WINNER}, status_changed_at = ?, updated_at = ? WHERE id = ?`).run(now, now, job.id);
+    dropUnpaidInvoice(db, job.id);
+    logEvent(
+      db,
+      {
+        type: "job.handed_back",
+        actor: by,
+        jobId: job.id,
+        tradesmanId: tradesman.id,
+        summary: `${tradeName(tradesman)} can't do ${job.ref} ${job.title}. It's open for prices again`,
+      },
+      now,
+    );
+  })();
+  return requireJob(db, job.id);
+}
+
+/** The tradesman saying the work is done. The job is completed and their invoice is raised. */
+export function finishJob(db: Db, job: JobRow, tradesman: TradesmanRow, by: "tradesman" | "admin", now: number): JobRow {
+  requireWon(db, job, tradesman);
+  if (job.status === "completed") return job;
+  return db.transaction((): JobRow => {
+    const done = setJobStatus(db, job.id, "completed", now, {
+      actor: by,
+      summary: by === "admin" ? `You marked ${job.ref} ${job.title} as finished for ${tradeName(tradesman)}` : `${tradeName(tradesman)} finished ${job.ref} ${job.title}`,
+    });
+    ensureInvoice(db, done, now, by);
+    askWhenFinished(db, done, now);
+    return requireJob(db, done.id);
+  })();
+}

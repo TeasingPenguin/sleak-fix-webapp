@@ -1,0 +1,122 @@
+{
+  "fence-front": {
+    "kind": "image",
+    "file": "fence-front.jpg",
+    "thumb": "fence-front.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1600,
+    "height": 1200,
+    "duration": null,
+    "bytes": 534395
+  },
+  "fence-panels": {
+    "kind": "image",
+    "file": "fence-panels.jpg",
+    "thumb": "fence-panels.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1600,
+    "height": 1092,
+    "duration": null,
+    "bytes": 286577
+  },
+  "fuse-board": {
+    "kind": "image",
+    "file": "fuse-board.jpg",
+    "thumb": "fuse-board.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 800,
+    "height": 533,
+    "duration": null,
+    "bytes": 74663
+  },
+  "gutter": {
+    "kind": "image",
+    "file": "gutter.jpg",
+    "thumb": "gutter.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1200,
+    "height": 1600,
+    "duration": null,
+    "bytes": 382424
+  },
+  "leak-tap": {
+    "kind": "image",
+    "file": "leak-tap.jpg",
+    "thumb": "leak-tap.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1200,
+    "height": 1600,
+    "duration": null,
+    "bytes": 121601
+  },
+  "leak-trap": {
+    "kind": "image",
+    "file": "leak-trap.jpg",
+    "thumb": "leak-trap.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1600,
+    "height": 1034,
+    "duration": null,
+    "bytes": 130546
+  },
+  "patio-before": {
+    "kind": "image",
+    "file": "patio-before.jpg",
+    "thumb": "patio-before.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1200,
+    "height": 1600,
+    "duration": null,
+    "bytes": 715478
+  },
+  "patio-slabs": {
+    "kind": "image",
+    "file": "patio-slabs.jpg",
+    "thumb": "patio-slabs.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1200,
+    "height": 1600,
+    "duration": null,
+    "bytes": 721188
+  },
+  "patio-walkround": {
+    "kind": "video",
+    "file": "patio-walkround.mp4",
+    "thumb": "patio-walkround.thumb.jpg",
+    "mime": "video/mp4",
+    "width": 720,
+    "height": 960,
+    "duration": 6,
+    "bytes": 1561957
+  },
+  "repaint-roller": {
+    "kind": "image",
+    "file": "repaint-roller.jpg",
+    "thumb": "repaint-roller.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1600,
+    "height": 1118,
+    "duration": null,
+    "bytes": 214219
+  },
+  "repaint-room": {
+    "kind": "image",
+    "file": "repaint-room.jpg",
+    "thumb": "repaint-room.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1065,
+    "height": 1600,
+    "duration": null,
+    "bytes": 52283
+  },
+  "roof-moss": {
+    "kind": "image",
+    "file": "roof-moss.jpg",
+    "thumb": "roof-moss.thumb.jpg",
+    "mime": "image/jpeg",
+    "width": 1200,
+    "height": 1600,
+    "duration": null,
+    "bytes": 599211
+  }
+}

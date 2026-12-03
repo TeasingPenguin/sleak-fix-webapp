@@ -1,0 +1,360 @@
+@import "tailwindcss";
+
+/*
+ * Tailwind applies `hover:` styles only where the browser says the main pointer can hover,
+ * which keeps them from sticking after a tap on a phone. Some desktops don't say so (a remote
+ * desktop, a preview pane inside another app), and there every button would feel dead. So go
+ * by a class instead: `Providers` sets it where the browser says a mouse is there, and also
+ * the first time a real one moves. `:where()` keeps the selector's weight what it was.
+ */
+@custom-variant hover (&:where(.can-hover *):hover);
+
+/*
+ * Design tokens. Neutrals are Tailwind's zinc; the one accent is Sleak orange,
+ * taken from the van livery. Orange this bright can't carry white text, so
+ * filled orange surfaces use near-black text and `brand-700` is the shade for
+ * orange text on white.
+ */
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-brand-50: #fff8ed;
+  --color-brand-100: #feefd6;
+  --color-brand-200: #fcdaac;
+  --color-brand-300: #fabf77;
+  --color-brand-400: #f7a94a;
+  --color-brand-500: #f39a2b;
+  --color-brand-600: #e07b12;
+  --color-brand-700: #b3590c;
+  --color-brand-800: #8f4712;
+  --color-brand-900: #753c13;
+  --color-brand-950: #3f1c06;
+
+  /* The colour of land on the map, used behind it so nothing flashes while tiles load. */
+  --color-map: #f1efe9;
+
+  --shadow-float: 0 1px 2px rgb(24 24 27 / 0.06), 0 8px 24px -6px rgb(24 24 27 / 0.14);
+  --shadow-pop: 0 2px 6px rgb(24 24 27 / 0.08), 0 18px 44px -10px rgb(24 24 27 / 0.28);
+  --shadow-pin: 0 1px 2px rgb(24 24 27 / 0.18), 0 6px 14px -3px rgb(24 24 27 / 0.3);
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-pulse-ring: pulse-ring 1.8s var(--ease-out-quint) infinite;
+  --animate-stage-glow: stage-glow 4s ease-in-out infinite;
+  --animate-shake: shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  --animate-fade-in: fade-in 0.14s ease-out both;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes pulse-ring {
+    0% {
+      transform: scale(0.8);
+      opacity: 0.7;
+    }
+    80%,
+    100% {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+  @keyframes stage-glow {
+    0%,
+    100% {
+      opacity: 0.2;
+    }
+    50% {
+      opacity: 0.8;
+    }
+  }
+  @keyframes shake {
+    10%,
+    90% {
+      transform: translateX(-1px);
+    }
+    20%,
+    80% {
+      transform: translateX(3px);
+    }
+    30%,
+    50%,
+    70% {
+      transform: translateX(-6px);
+    }
+    40%,
+    60% {
+      transform: translateX(6px);
+    }
+  }
+}
+
+@layer base {
+  html {
+    height: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100%;
+    background: var(--color-map);
+    color: var(--color-zinc-900);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* One visible focus style everywhere, for keyboard users only. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+
+  button,
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* iOS zooms the page when a focused input is under 16px. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+  @media (min-width: 640px) {
+    input,
+    textarea,
+    select {
+      font-size: inherit;
+    }
+  }
+
+  ::selection {
+    background: var(--color-brand-200);
+  }
+}
+
+@utility glass {
+  /* Mostly opaque: map labels drifting under a panel must never compete with the text on it. */
+  background: rgb(255 255 255 / 0.96);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  border: 1px solid rgb(24 24 27 / 0.07);
+  box-shadow: var(--shadow-float);
+}
+
+/*
+ * Panels that scroll, with a thin scrollbar. `relative` keeps anything hidden for screen readers
+ * (`sr-only`) inside the panel: otherwise it stretches the window around it, which then scrolls
+ * out of place when something in it is focused or scrolled to.
+ */
+@utility scroll-slim {
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(24 24 27 / 0.18) transparent;
+}
+
+/* Horizontal chip rows scroll without showing a bar. */
+@utility scroll-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility skeleton {
+  background: linear-gradient(90deg, rgb(24 24 27 / 0.06) 25%, rgb(24 24 27 / 0.11) 37%, rgb(24 24 27 / 0.06) 63%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}
+
+/* Room for the iPhone home indicator and notch. */
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+}
+@utility pt-safe {
+  padding-top: max(env(safe-area-inset-top), 0.75rem);
+}
+
+/* ------------------------------- MapLibre ------------------------------- */
+
+/*
+ * MapLibre's own stylesheet loads after this one, so every override is written
+ * with one more class than its rule to win regardless of order.
+ */
+
+.maplibregl-map.maplibregl-map {
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.maplibregl-map .maplibregl-canvas:focus-visible {
+  outline: none;
+}
+
+/* The attribution has to stay visible: lift it clear of whatever is docked along the bottom on phones. */
+.maplibregl-map .maplibregl-ctrl-bottom-right {
+  bottom: var(--map-inset-bottom, 0px);
+  transition: bottom 0.3s var(--ease-out-quint);
+}
+
+.maplibregl-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
+  margin: 0 8px 8px 0;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.82);
+  backdrop-filter: blur(8px);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--color-zinc-600);
+}
+.maplibregl-map .maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  min-height: 22px;
+  padding: 2px 26px 2px 8px;
+}
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
+  padding: 0;
+}
+.maplibregl-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  width: 22px;
+  height: 22px;
+  background-size: 20px;
+  opacity: 0.7;
+}
+
+.map-picking .maplibregl-canvas-container.maplibregl-interactive,
+.map-picking .litemap {
+  cursor: crosshair;
+}
+
+/* ------------------------------ The simple map ------------------------------ */
+
+/*
+ * Image tiles moved with CSS, for browsers with no WebGL (see lite-engine.ts).
+ * The filter takes the colour out of OpenStreetMap's standard tiles so they sit
+ * quietly under the pins, the way the WebGL basemap does.
+ */
+
+.litemap {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-map);
+  cursor: grab;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Inside a scrolling page, a single finger scrolls the page; two move the map. */
+.litemap.is-cooperative {
+  touch-action: pan-x pan-y;
+}
+.litemap.is-dragging {
+  cursor: grabbing;
+}
+
+.litemap-tiles,
+.litemap-overlay,
+.litemap-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.litemap-tiles {
+  filter: grayscale(0.72) sepia(0.12) contrast(0.9) brightness(1.05);
+}
+.litemap-level {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.litemap-tile {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  opacity: 0;
+  transition: opacity 0.2s linear;
+  -webkit-user-drag: none;
+}
+.litemap-tile.is-loaded {
+  opacity: 1;
+}
+
+.litemap-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  will-change: transform;
+}
+
+/* "Somewhere in here": the area an approximate pin stands for. */
+.litemap-area {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1.5px dashed rgb(224 123 18 / 0.7);
+  border-radius: 9999px;
+  background: rgb(243 154 43 / 0.14);
+}
+
+.litemap-credit {
+  position: absolute;
+  right: 8px;
+  bottom: calc(var(--map-inset-bottom, 0px) + 8px);
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.82);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--color-zinc-600);
+  cursor: default;
+  pointer-events: auto;
+  transition: bottom 0.3s var(--ease-out-quint);
+}
+.litemap-credit a {
+  color: inherit;
+}
+.litemap-credit a:hover {
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
