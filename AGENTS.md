@@ -108,6 +108,17 @@ accounts it is connected to. It is never in the repository.
   listed. Tradesmen are paid within 14 days, aiming for 1 to 7 (`TRADE_PAY`), **whether or
   not the customer has paid**: never word it as pay-when-paid. Abuse, either way, means
   removal, on documented evidence and after hearing both sides.
+- **A customer asks to cancel; nobody cancels on their word alone** (`cancels.ts`,
+  `job/cancel.tsx`; Jordan, 3 December 2026). Once a price is accepted (awarded or in
+  progress) the customer can ask, one request at a time, and take it back while it waits.
+  It cancels nothing: the job stays where it is, marked on the board and in the admin's
+  job, until the winning tradesman agrees (which cancels it) or the admin decides, after
+  checking what `cancelFacts` shows (days since acceptance, the 14 days, the visit, work
+  photos). Cancelling archives the job and keeps its agreement as the record; nothing is
+  refunded by the app. A refusal needs a note, which the customer reads. The customer is
+  told "Cancellation pending, subject to checks", and that it's allowed when they are
+  inside their 14 days with nothing started. Their reason goes to the admin only: the
+  tradesman is told that they asked, never why. The admin can't agree for the tradesman.
 - **A hidden input (`sr-only`) needs a `relative` parent of its own.** Otherwise it lands far
   down the page, and focusing it, or
   scrolling to something, moves panels that should never move. That goes for hidden text
@@ -154,6 +165,13 @@ accounts it is connected to. It is never in the repository.
   the words are fixed there. A WhatsApp is only a `wa.me` link opened on the admin's device: the
   server never sends one. A customer's number, or one of ours typed in, is refused. These rows
   are `by_admin`, don't count against Claude's 5 a day, and have their own 60.
+- **The public map** (`/map`, `publicMap` in `views.ts`, `PublicMapPage`; Jordan, 3 December
+  2026) is for anybody, from the big button on the home page. It shows open, real jobs only:
+  the kind of work, the title, `blurbOf` the description (cut short, and dropped if it reads
+  like contact details), the town, the same point as `publicJob` rounded to about 1km, and
+  pictures through `/api/public/media/<id>`. A photo opens; a video is only ever its poster
+  frame: the route refuses the file itself, and the view gives it no address. Add nothing
+  that tells a stranger who or exactly where.
 - **Videos live in Cloudflare R2, with a backup** (`keeper.ts`, `r2.ts`; Jordan, 1 December
   2026). A timer in the built app copies each real job's videos, and every before and after
   file, to private EU buckets. A video here is deleted **only** once both copies have been
@@ -239,10 +257,15 @@ accounts it is connected to. It is never in the repository.
   Anything about a tradesman's money or saved details uses `requireTradeAccount`
   instead: a PIN alone must not open it.
 - **Accounts are optional and never the only way in.** Every job-flow action must keep
-  working with a link and PIN, or a customer link, alone. An account is only ever
-  created from a link the admin has handed out (a tradesman's with the PIN in, a
-  customer's once a job has been sent through it); do not add open sign-up without
-  spam protection.
+  working with a link and PIN, or a customer link, alone. An account is made from a
+  link the admin has handed out (a tradesman's with the PIN in, a customer's once a job
+  has been sent through it), or from the home page (`/api/account/register`, Jordan, 3
+  December 2026), where the two codes are the spam protection: never add a way in that
+  skips them. A tradesman who signs themselves up is a new tradesman marked
+  `self_joined_at`, and sees no jobs (`visibleToTradesman`, `canTradesmanSee`) until
+  `setupOf` (`proofs.ts`) finds two of `SETUP_ITEMS` (`lib/setup.ts`): photo ID, a
+  profile picture, a public liability certificate, or a Google, Facebook or Yell page.
+  Adding counts; the admin still checks each before a customer is shown it.
 - **An account is made by two codes, and by nothing else.** The sign-up routes only
   start a `signups` row (`src/server/signups.ts`); `createTradesmanAccount` and
   `createCustomerAccount` are reached from `verifySignup`, once a code sent to the email
@@ -263,6 +286,8 @@ accounts it is connected to. It is never in the repository.
   on the first send or a later one: it is the admin's to pass on, with the number shown
   as one they didn't have. The form (`SignUpForm`) is told the number by the views and
   shows it masked; the server decides again for itself.
+  From the home page nobody is on file, so the typed mobile is texted: the code coming
+  back is what proves it's theirs (`isOpen` in `signups.ts`).
 - **What a customer is asked to trust is the admin's to give.** A tradesman's profile
   (`src/server/proofs.ts`) is a photo, the ID tick, and their Google, Facebook, Yell
   and Companies House links. A pick is an id, never figures:
@@ -484,7 +509,7 @@ accounts it is connected to. It is never in the repository.
 - The browser tests share one server and one address, so they share its rate limits.
   Sign-ups are limited to 20 an hour from one address, code checks to 40 in ten minutes,
   and wrong sign-ins to 12 in ten minutes: count what a new test adds. The suite now
-  starts 19 sign-ups, so there is room for one more before something has to give. One
+  starts 20 sign-ups, the most it can: another needs a test to be changed or the limit raised for tests. One
   phone number is texted six codes an hour, and the text goes to the mobile on file, so
   give a tradesman who signs up a number of their own when you create them.
 - Card payments in the tests go to a stand-in for Stripe in the same stub

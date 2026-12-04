@@ -20,6 +20,7 @@ import { Button } from "../ui/button";
 import { ConfirmDialog, Dialog } from "../ui/dialog";
 import { TickBox, toggled } from "../ui/tick";
 import { WorkPhotos } from "./work-photos";
+import { TradeCancelCard } from "@/components/job/cancel";
 import { ReviewCard, SleakReviews } from "@/components/job/reviews";
 
 /**
@@ -411,6 +412,11 @@ export function TradeJobSection(props: Parameters<typeof TradeJobBody>[0]) {
         ) : null}
         {job.customer.sleak ? <SleakReviews summary={job.customer.sleak} url={job.customer.reviewsUrl} /> : <span className="text-[12.5px] text-zinc-500">No reviews yet</span>}
       </div>
+      {job.cancel && (
+        <div className="mb-3">
+          <TradeCancelCard cancel={job.cancel} url={`${base}/jobs/${job.id}/cancel`} refresh={refresh} readOnly={Boolean(onBehalf)} />
+        </div>
+      )}
       <TradeJobBody {...props} />
       {job.review && !onBehalf && (
         <div className="mt-3">

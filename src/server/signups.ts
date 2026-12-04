@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto";
 import { phoneDigits, ukMobile } from "@/lib/format";
 import type { PendingSignupDTO, SignupDTO } from "@/lib/types";
-import { accountForTradesman, createCustomerAccount, createTradesmanAccount, emailTaken, getAccountByEmail, normaliseEmail } from "./accounts";
+import { accountForTradesman, createAccount, createCustomerAccount, createTradesmanAccount, emailTaken, getAccountByEmail, normaliseEmail } from "./accounts";
+import { createTradesman, type NewTradesman, type TradesmanBase } from "./tradesmen";
 import { decryptText, encryptText, fingerprint, hashPassword, safeEqual } from "./crypto";
 import type { AccountRow, Db, SignupRow, TradesmanRow } from "./db";
 import { AppError, badRequest, conflict, notFound } from "./errors";
@@ -53,7 +54,13 @@ type Ctx = { now: number; secret: string; deliver: Deliver };
 
 export type SignupInput =
   | { kind: "tradesman"; tradesman: TradesmanRow; email: string; password: string; name: string; businessName: string; phone: string }
-  | { kind: "customer"; linkId: string; jobId: string; isDemo: boolean; email: string; password: string; name: string; phone: string };
+  | { kind: "customer"; linkId: string; jobId: string; isDemo: boolean; email: string; password: string; name: string; phone: string }
+  /** From the home page, with no link: somebody new. Their typed mobile is the one texted, which is what proves it's theirs. */
+  | { kind: "open-tradesman"; email: string; password: string; name: string; businessName: string; phone: string; trades: string[]; base: TradesmanBase }
+  | { kind: "open-customer"; email: string; password: string; name: string; phone: string };
+
+/** A sign-up started from the home page rather than from a link. */
+export const isOpen = (row: Pick<SignupRow, "tradesman_id" | "link_id">): boolean => row.tradesman_id === null && row.link_id === null;
 
 const newCode = (): string => String(randomInt(1_000_000)).padStart(6, "0");
 
@@ -127,10 +134,14 @@ function resendAt(row: SignupRow, channel: Channel): number | null {
  */
 export async function startSignup(db: Db, input: SignupInput, ctx: Ctx): Promise<SignupRow> {
   const { now, secret, deliver } = ctx;
+  const open = input.kind === "open-tradesman" || input.kind === "open-customer";
+  const kind: "tradesman" | "customer" = input.kind === "tradesman" || input.kind === "open-tradesman" ? "tradesman" : "customer";
   const email = normaliseEmail(input.email);
-  if (getAccountByEmail(db, email, input.kind)) throw emailTaken();
-  // The number on file wins over anything typed. A typed one is only used where there is none on file.
-  const onFile = mobileOnFile(db, input.kind === "tradesman" ? { tradesmanId: input.tradesman.id } : { linkId: input.linkId, jobId: input.jobId });
+  if (getAccountByEmail(db, email, kind)) throw emailTaken();
+  // From a link, the number on file wins over anything typed, and a typed one is only used where there is none on file.
+  // From the home page there is nothing on file: the typed number is texted, and the code coming back is what proves it.
+  const onFile =
+    input.kind === "tradesman" ? mobileOnFile(db, { tradesmanId: input.tradesman.id }) : input.kind === "customer" ? mobileOnFile(db, { linkId: input.linkId, jobId: input.jobId }) : null;
   const mobile = onFile ?? input.phone;
   if (!isUkMobile(mobile)) {
     throw badRequest("Enter a UK mobile number we can text a code to.", { phone: "Enter a UK mobile number we can text a code to" });
@@ -138,45 +149,49 @@ export async function startSignup(db: Db, input: SignupInput, ctx: Ctx): Promise
   if (input.kind === "tradesman") {
     if (!input.tradesman.active) throw conflict("This link has been switched off.");
     if (accountForTradesman(db, input.tradesman.id)) throw conflict("This tradesman already has an account. Sign in with it instead.", "account_exists");
-  } else {
+  } else if (input.kind === "customer") {
     const owner = db.prepare("SELECT customer_account_id FROM jobs WHERE id = ?").get(input.jobId) as { customer_account_id: string | null } | undefined;
     if (!owner) throw notFound("That job no longer exists.");
     if (owner.customer_account_id) throw conflict("This job already belongs to an account. Sign in with it instead.", "account_exists");
   }
 
   const phone = toE164(mobile);
+  const texted = open || onFile !== null;
   const passwordHash = await hashPassword(input.password);
   const id = newResetToken();
   const codes = { email: newCode(), sms: newCode() };
-  // One object for both codes, so they share one contact. A number that isn't on file proves nothing yet, so it is left out.
-  const isDemo = input.kind === "tradesman" ? input.tradesman.is_demo === 1 : input.isDemo;
-  const person: Person | undefined = isDemo ? undefined : { name: input.name, email, phone: onFile ? phone : null };
+  // One object for both codes, so they share one contact. A number from a link that isn't on file proves nothing yet, so it is left out.
+  const isDemo = input.kind === "tradesman" ? input.tradesman.is_demo === 1 : input.kind === "customer" ? input.isDemo : false;
+  const person: Person | undefined = isDemo ? undefined : { name: input.name, email, phone: texted ? phone : null };
   const [emailDelivery, smsDelivery] = await Promise.all([
     deliver("email", email, { code: codes.email, minutes: CODE_MINUTES, person }),
-    // Texted by itself only to the number that was on file. Otherwise it is the admin's to pass on.
-    onFile ? deliver("sms", phone, { code: codes.sms, minutes: CODE_MINUTES, person }) : Promise.resolve<Delivery>("manual"),
+    // From a link, texted by itself only to the number that was on file; otherwise it is the admin's to pass on.
+    texted ? deliver("sms", phone, { code: codes.sms, minutes: CODE_MINUTES, person }) : Promise.resolve<Delivery>("manual"),
   ]);
+  const businessName = input.kind === "tradesman" || input.kind === "open-tradesman" ? input.businessName : "";
+  const extra = input.kind === "open-tradesman" ? JSON.stringify({ trades: input.trades, base: input.base }) : null;
 
   db.transaction(() => {
     sweepSignups(db, now);
-    // One at a time for each tradesman or link: the newest replaces the last.
+    // One at a time for each tradesman, link, or email from the home page: the newest replaces the last.
     if (input.kind === "tradesman") db.prepare("DELETE FROM signups WHERE tradesman_id = ?").run(input.tradesman.id);
-    else db.prepare("DELETE FROM signups WHERE link_id = ?").run(input.linkId);
+    else if (input.kind === "customer") db.prepare("DELETE FROM signups WHERE link_id = ?").run(input.linkId);
+    else db.prepare("DELETE FROM signups WHERE tradesman_id IS NULL AND link_id IS NULL AND kind = ? AND email = ?").run(kind, email);
     db.prepare(
       `INSERT INTO signups (id, kind, tradesman_id, link_id, job_id, email, phone, name, business_name, password_hash,
          email_code_hash, sms_code_hash, email_code_enc, sms_code_enc, email_delivery, sms_delivery,
-         email_sent_at, sms_sent_at, is_demo, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         email_sent_at, sms_sent_at, is_demo, expires_at, created_at, extra)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      input.kind,
+      kind,
       input.kind === "tradesman" ? input.tradesman.id : null,
       input.kind === "customer" ? input.linkId : null,
       input.kind === "customer" ? input.jobId : null,
       email,
       phone,
       input.name,
-      input.kind === "tradesman" ? input.businessName : "",
+      businessName,
       passwordHash,
       codeHash(id, "email", codes.email, secret),
       codeHash(id, "sms", codes.sms, secret),
@@ -186,21 +201,23 @@ export async function startSignup(db: Db, input: SignupInput, ctx: Ctx): Promise
       smsDelivery,
       now,
       now,
-      input.kind === "tradesman" ? input.tradesman.is_demo : input.isDemo ? 1 : 0,
+      isDemo ? 1 : 0,
       now + lifeOf(emailDelivery, smsDelivery),
       now,
+      extra,
     );
-    const who = input.kind === "tradesman" ? input.tradesman.business_name || input.tradesman.name : input.name || "A customer";
+    const who = input.kind === "tradesman" ? input.tradesman.business_name || input.tradesman.name : businessName || input.name || "A customer";
     const byHand = [emailDelivery === "manual" ? "email" : null, smsDelivery === "manual" ? "text" : null].filter(Boolean);
+    const making = open ? `is signing up from the home page as a ${kind}` : "is making an account";
     logEvent(
       db,
       {
         type: "signup.started",
-        actor: input.kind,
+        actor: kind,
         tradesmanId: input.kind === "tradesman" ? input.tradesman.id : null,
         jobId: input.kind === "customer" ? input.jobId : null,
         linkId: input.kind === "customer" ? input.linkId : null,
-        summary: byHand.length > 0 ? `${who} is making an account and needs their ${byHand.join(" and ")} code from you. It's under Accounts` : `${who} is making an account. Their codes have been sent`,
+        summary: byHand.length > 0 ? `${who} ${making} and needs their ${byHand.join(" and ")} code from you. It's under Accounts` : `${who} ${making}. Their codes have been sent`,
       },
       now,
     );
@@ -260,13 +277,14 @@ export async function verifySignup(db: Db, id: string, codes: { email?: string; 
 
   // Both are in. Claim the sign-up before anything is awaited, so two requests arriving together can't both turn it into an account.
   if (db.prepare("DELETE FROM signups WHERE id = ?").run(id).changes === 0) throw gone();
-  const account = await finish(db, now, ctx.now);
+  const account = await finish(db, now, ctx.now, ctx.secret);
   return { ...result, signup: null, account, started: now };
 }
 
-async function finish(db: Db, row: SignupRow, now: number): Promise<AccountRow> {
+async function finish(db: Db, row: SignupRow, now: number, secret: string): Promise<AccountRow> {
   // The number was kept the international way for texting. It goes on file the way people write it, like every other number here.
   const phone = ukMobile(row.phone);
+  if (isOpen(row)) return finishOpen(db, row, phone, now, secret);
   if (row.kind === "tradesman") {
     const tradesman = row.tradesman_id ? (db.prepare("SELECT * FROM tradesmen WHERE id = ?").get(row.tradesman_id) as TradesmanRow | undefined) : undefined;
     if (!tradesman) throw notFound("That tradesman no longer exists.");
@@ -278,6 +296,32 @@ async function finish(db: Db, row: SignupRow, now: number): Promise<AccountRow> 
   const link = db.prepare("SELECT revoked_at FROM customer_links WHERE id = ?").get(row.link_id) as { revoked_at: number | null } | undefined;
   if (!link || link.revoked_at !== null) throw conflict("This link has been switched off.");
   return createCustomerAccount(db, { linkId: row.link_id, jobId: row.job_id, isDemo: row.is_demo === 1, email: row.email, passwordHash: row.password_hash, name: row.name, phone, verifiedAt: now }, now);
+}
+
+/**
+ * Somebody new from the home page, with both codes back. A tradesman becomes a
+ * tradesman on the books, marked as having signed themselves up: they see no
+ * jobs until they have added enough to their profile (`setupOf` in
+ * `proofs.ts`). A customer gets an account with no jobs yet.
+ */
+function finishOpen(db: Db, row: SignupRow, phone: string, now: number, secret: string): AccountRow {
+  if (row.kind === "customer") {
+    const account = createAccount(db, { kind: "customer", email: row.email, passwordHash: row.password_hash, name: row.name, phone, verifiedAt: now }, now);
+    logEvent(db, { type: "account.created", actor: "customer", summary: `${row.name || row.email} made a customer account from the home page` }, now);
+    return account;
+  }
+  const extra = JSON.parse(row.extra ?? "{}") as { trades?: string[]; base?: TradesmanBase };
+  return db.transaction(() => {
+    const { row: tradesman } = createTradesman(
+      db,
+      { name: row.name, businessName: row.business_name, phone, email: row.email, trades: (extra.trades ?? []) as NewTradesman["trades"], notes: "Signed themselves up from the home page.", slug: "", base: extra.base ?? null },
+      now,
+      secret,
+    );
+    db.prepare("UPDATE tradesmen SET self_joined_at = ? WHERE id = ?").run(now, tradesman.id);
+    logEvent(db, { type: "tradesman.joined", actor: "tradesman", tradesmanId: tradesman.id, summary: `${row.business_name || row.name} signed up as a tradesman from the home page. They see jobs once they've added two things to their profile` }, now);
+    return createAccount(db, { kind: "tradesman", email: row.email, passwordHash: row.password_hash, name: row.name, phone, tradesmanId: tradesman.id, verifiedAt: now }, now);
+  })();
 }
 
 /**
@@ -302,7 +346,8 @@ export async function resendCode(db: Db, id: string, channel: Channel, ctx: Ctx)
   const code = newCode();
   // A fresh text follows the same rule as the first: sent by itself only to the mobile that is on file, and still is.
   const onFile = mobileOnFile(db, { tradesmanId: row.tradesman_id, linkId: row.link_id, jobId: row.job_id });
-  const phoneOnFile = onFile !== null && toE164(onFile) === row.phone;
+  // From the home page, the typed number is the one being proved, so it is texted again.
+  const phoneOnFile = isOpen(row) || (onFile !== null && toE164(onFile) === row.phone);
   const person: Person | undefined = row.is_demo === 1 ? undefined : { name: row.name, email: row.email, phone: phoneOnFile ? row.phone : null };
   const delivery =
     channel === "email" ? await ctx.deliver("email", row.email, { code, minutes: CODE_MINUTES, person }) : phoneOnFile ? await ctx.deliver("sms", row.phone, { code, minutes: CODE_MINUTES, person }) : "manual";

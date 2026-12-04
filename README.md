@@ -16,7 +16,8 @@
     <a href="docs/handbook.md">Handbook</a> ·
     <a href="docs/architecture.md">Architecture</a> ·
     <a href="docs/security.md">Security</a> ·
-    <a href="docs/testing.md">Testing</a>
+    <a href="docs/testing.md">Testing</a> ·
+    <a href="CHANGELOG.md">Changelog</a>
   </p>
 </div>
 
@@ -243,6 +244,7 @@ docs/             the pages listed below
 | [Testing](docs/testing.md) | The three suites, and how the pictures are taken |
 | [Configuration](docs/configuration.md) | Every setting, and the outside services |
 | [API guide](docs/api.html) | For the team's own tools that add jobs. It is a web page: the same text is in [`api-guide.ts`](src/lib/api-guide.ts) |
+| [Changelog](CHANGELOG.md) | What has changed, newest first |
 | [`AGENTS.md`](AGENTS.md) | The rules the code is written to |
 
 ## What it doesn't do

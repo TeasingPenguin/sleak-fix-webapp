@@ -12,6 +12,7 @@ import {
 } from "@/lib/categories";
 import { passedIds } from "./portfolio";
 import { initialOf } from "./proofs";
+import { adminCancel, customerCancel, tradeCancel } from "./cancels";
 import { adminReviews, customerSummary, reviewSlot } from "./reviews";
 import { firstName } from "@/lib/format";
 import { coolingOffEnds, ukDay } from "@/lib/late";
@@ -28,6 +29,7 @@ import type {
   MediaDTO,
   PriceOption,
   PublicJob,
+  PublicMapJob,
   QuoteDTO,
   TradeAccess,
   TradeAccountView,
@@ -45,7 +47,7 @@ import { invoiceDTO, invoicesByJob, invoicesForTradesman, invoiceSums } from "./
 import { getJob, listJobs, mediaByJob, pendingMedia } from "./jobs";
 import { linkStatus } from "./links";
 import { adminBill, customerBill, paymentsByJob, paymentsForJob } from "./payments";
-import { checksFor, trustOf } from "./proofs";
+import { checksFor, setupOf, trustOf, waitingForSetup } from "./proofs";
 import { costOf, customerPriceOf, quotesByJob } from "./quotes";
 import { marginPercent, payTerms } from "./settings";
 import { mobileOnFile } from "./signups";
@@ -199,6 +201,7 @@ export function adminFeed(db: Db, now: number): AdminFeed {
         ...common(job, media.get(job.id) ?? [], "/api/admin"),
         role: "admin",
         reviews: adminReviews(db, job.id),
+        cancel: adminCancel(db, job, now),
         lat: job.lat,
         lng: job.lng,
         approximate: false,
@@ -256,6 +259,45 @@ export function publicJob(job: JobRow, media: MediaRow[], token: string): Public
   return { category: categoryOf(job.category).id, town: job.town, lat: coarse(job.approx_lat), lng: coarse(job.approx_lng), media: media.map((m) => mediaDTO(m, `/api/j/${token}`)) };
 }
 
+/** A job's description cut to a sentence or two for the public map, or nothing if it reads like a way to get in touch. */
+export function blurbOf(description: string, max = 140): string | null {
+  const flat = withoutContactDetails(description.replace(/\s+/g, " "));
+  if (!flat) return null;
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 20)).replace(/[\s,.;:-]+$/, "")}…`;
+}
+
+/** The jobs on the public map: open and real, which is what a tradesman without a PIN may glimpse. */
+export const publicMapJobs = (db: Db): JobRow[] => listJobs(db).filter((job) => job.status === "open" && job.is_demo === 0);
+
+/**
+ * The public map (Jordan, 3 December 2026): what anyone sees from the home page
+ * without an account. The kind of work, its title, a sentence of what's wanted
+ * (with anything like contact details dropped), the town, the same rough point
+ * as a texted trade's page, and pictures. Photos open; a video is only ever its
+ * poster frame, and its file is never addressed here.
+ */
+export function publicMap(db: Db): PublicMapJob[] {
+  const jobs = publicMapJobs(db);
+  const media = mediaByJob(db, jobs.map((j) => j.id));
+  const coarse = (value: number) => Math.round(value * 100) / 100;
+  return jobs.map((job) => ({
+    id: job.id,
+    category: categoryOf(job.category).id,
+    title: withoutContactDetails(job.title) || `${categoryOf(job.category).label} job`,
+    blurb: blurbOf(job.description),
+    town: job.town,
+    lat: coarse(job.approx_lat),
+    lng: coarse(job.approx_lng),
+    postedAt: job.created_at,
+    media: (media.get(job.id) ?? []).map((m) => {
+      const url = `/api/public/media/${m.id}`;
+      return m.kind === "image" ? { id: m.id, kind: "image" as const, url, thumbUrl: m.thumb_key ? `${url}?v=thumb` : url } : { id: m.id, kind: "video" as const, url: null, thumbUrl: m.thumb_key ? `${url}?v=thumb` : null };
+    }),
+  }));
+}
+
 /* -------------------------------- tradesman -------------------------------- */
 
 /** A tradesman has "won" a job when it is awarded, under way or finished and the accepted price is theirs. */
@@ -270,6 +312,8 @@ function hasWon(job: JobRow, mine: QuoteRow | undefined): boolean {
  */
 export function visibleToTradesman(db: Db, tradesmanId: string): { jobs: JobRow[]; mine: Map<string, QuoteRow> } {
   const mine = new Map<string, QuoteRow>();
+  // Somebody who signed themselves up sees nothing until their profile has enough in it.
+  if (waitingForSetup(db, tradesmanId)) return { jobs: [], mine };
   for (const q of db.prepare("SELECT * FROM quotes WHERE tradesman_id = ?").all(tradesmanId) as QuoteRow[]) {
     mine.set(q.job_id, q);
   }
@@ -278,7 +322,7 @@ export function visibleToTradesman(db: Db, tradesmanId: string): { jobs: JobRow[
 }
 
 export function canTradesmanSee(db: Db, tradesmanId: string, job: JobRow): boolean {
-  if (job.status === "open") return true;
+  if (job.status === "open") return !waitingForSetup(db, tradesmanId);
   return Boolean(db.prepare("SELECT 1 FROM quotes WHERE job_id = ? AND tradesman_id = ?").get(job.id, tradesmanId));
 }
 
@@ -312,6 +356,7 @@ export function tradeFeed(db: Db, tradesman: TradesmanRow, now: number, access: 
       hasAccount: Boolean(accountForTradesman(db, tradesman.id)),
       // Things the admin said no to, and cover that has run out: either way there is something for them to do again.
       redo: checksFor(db, tradesman, now).filter((check) => check.state === "no" || check.reason !== "").length,
+      setup: setupOf(db, tradesman),
     },
     jobs: jobs.map((job): TradeJob => {
       const quote = mine.get(job.id);
@@ -347,6 +392,7 @@ export function tradeFeed(db: Db, tradesman: TradesmanRow, now: number, access: 
           : null,
         start: won ? startFor(db, job, "tradesman", `${base}/jobs/${job.id}/calendar`) : null,
         review: won ? reviewSlot(db, job, "tradesman", tradesman.id) : null,
+        cancel: won ? tradeCancel(db, job, tradesman.id) : null,
         // One letter of the customer's name, and how other tradesmen rated them: never who they are.
         customer: { initial: initialOf(job.customer_name), sleak: customerSummary(db, job), reviewsUrl: `${base}/jobs/${job.id}/customer-reviews` },
       };
@@ -470,6 +516,7 @@ function customerJob(db: Db, job: JobRow, base: string, now: number): CustomerJo
     ...common(job, media, base),
     role: "customer",
     review: reviewSlot(db, job, "customer"),
+    cancel: customerCancel(db, job, now),
     lat: job.lat,
     lng: job.lng,
     approximate: false,

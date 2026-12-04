@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarX2, Check, HardHat, House, LogOut, PowerOff } from "lucide-react";
+import { CalendarX2, Check, HardHat, House, LogOut, Map as MapIcon, PowerOff } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { BRAND } from "@/lib/brand";
 import { api, errorMessage } from "@/lib/client/api";
@@ -13,7 +13,7 @@ import type { MeDTO } from "@/lib/types";
 import { Button } from "../ui/button";
 import { LogoMark } from "../ui/logo";
 import { PASSWORD_HINT, PasswordField } from "./forms";
-import { SignInForm } from "./sign-in";
+import { SignInForm, SignUpForm } from "./sign-in";
 
 /** The quiet backdrop every door in the app shares: a nod to the map behind it. */
 function Door({ children, testId }: { children: ReactNode; testId: string }) {
@@ -65,8 +65,10 @@ const REASONS = {
   ],
 } as const;
 
-/** One side of the door: why it's worth it, and the button that opens its sign-in. */
-function Side({ kind, open, onOpen }: { kind: "tradesman" | "customer"; open: boolean; onOpen: () => void }) {
+type Mode = "signin" | "register";
+
+/** One side of the door: why it's worth it, and the buttons that open its sign-in or its sign-up. */
+function Side({ kind, mode, onMode }: { kind: "tradesman" | "customer"; mode: Mode | null; onMode: (mode: Mode | null) => void }) {
   const tradesman = kind === "tradesman";
   return (
     <div className="flex flex-col rounded-3xl bg-white/70 p-5 ring-1 ring-inset ring-zinc-200/80" data-testid={`door-${kind}`}>
@@ -84,15 +86,35 @@ function Side({ kind, open, onOpen }: { kind: "tradesman" | "customer"; open: bo
           </li>
         ))}
       </ul>
-      {open ? (
+      {mode === "signin" && (
         <div className="mt-4">
           {/* A full page load, not a soft one: the next page is a different app, and must be rendered knowing who this is. */}
           <SignInForm kind={kind} onSignedIn={(me) => leaveFor(me.home)} />
         </div>
+      )}
+      {mode === "register" && (
+        <div className="mt-4" data-testid={`door-register-${kind}`}>
+          <p className="mb-3 text-[13px] leading-relaxed text-zinc-600">
+            {tradesman
+              ? "We'll email you a code and text another to your mobile. Once you're in, add at least two of these to see jobs: photo ID, a profile picture, your public liability certificate, or your Google, Facebook or Yell page."
+              : "We'll email you a code and text another to your mobile, so we know you're real."}
+          </p>
+          <SignUpForm kind={kind} open url={`/api/account/register?as=${kind}`} prefill={{ name: "", phone: "", email: "" }} onCreated={(me) => leaveFor(me.home)} />
+        </div>
+      )}
+      {mode === null ? (
+        <div className="mt-4 grid gap-2">
+          <Button variant="primary" size="lg" className="w-full" onClick={() => onMode("signin")} data-testid={`door-open-${kind}`}>
+            Login as a {kind}
+          </Button>
+          <Button variant="secondary" size="lg" className="w-full" onClick={() => onMode("register")} data-testid={`door-join-${kind}`}>
+            Register as a {kind}
+          </Button>
+        </div>
       ) : (
-        <Button variant="primary" size="lg" className="mt-4 w-full" onClick={onOpen} data-testid={`door-open-${kind}`}>
-          Login as a {kind}
-        </Button>
+        <button type="button" className="mt-3 text-center text-[13px] font-medium text-zinc-600 underline-offset-2 hover:underline" onClick={() => onMode(mode === "signin" ? "register" : "signin")} data-testid={`door-switch-${kind}`}>
+          {mode === "signin" ? "No account yet? Register" : "Already registered? Log in"}
+        </button>
       )}
     </div>
   );
@@ -101,7 +123,7 @@ function Side({ kind, open, onOpen }: { kind: "tradesman" | "customer"; open: bo
 /** Where a tradesman or a customer signs in to their account. Somebody can be both, so each side signs in to its own. */
 export function AccountDoor() {
   const hydrated = useHydrated();
-  const [open, setOpen] = useState<"tradesman" | "customer" | null>(null);
+  const [open, setOpen] = useState<{ kind: "tradesman" | "customer"; mode: Mode } | null>(null);
   return (
     <main className="relative min-h-dvh overflow-x-hidden bg-map px-4 py-8">
       <div
@@ -115,11 +137,17 @@ export function AccountDoor() {
       <section className="glass relative mx-auto w-full max-w-[860px] rounded-[28px] !bg-white/90 p-5 sm:p-8" data-testid="account-door" data-ready={hydrated}>
         <Heading title={BRAND.name} subtitle="Sign in to your account" />
         <div className="grid gap-4 md:grid-cols-2">
-          <Side kind="tradesman" open={open === "tradesman"} onOpen={() => setOpen("tradesman")} />
-          <Side kind="customer" open={open === "customer"} onOpen={() => setOpen("customer")} />
+          {(["tradesman", "customer"] as const).map((kind) => (
+            <Side key={kind} kind={kind} mode={open?.kind === kind ? open.mode : null} onMode={(mode) => setOpen(mode ? { kind, mode } : null)} />
+          ))}
         </div>
+        <a href="/map" className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 text-[16px] font-semibold text-brand-950 shadow-sm hover:bg-brand-400" data-testid="door-public-map">
+          <MapIcon className="size-5" />
+          See the public map
+        </a>
+        <p className="-mt-0 pt-1.5 text-center text-[12.5px] text-zinc-500">No account needed. Have a look at the jobs going near you.</p>
         <p className="mt-5 rounded-2xl bg-zinc-900/[0.04] p-3 text-[12.5px] leading-relaxed text-zinc-600">
-          No account? You don&apos;t need one. The link {BRAND.company} sent you still works, and you can make an account from it if you&apos;d like one. You can have a tradesman&apos;s account and a customer&apos;s with the same email.
+          Been sent a link by {BRAND.company}? It still works without an account. You can have a tradesman&apos;s account and a customer&apos;s with the same email.
         </p>
         <p className="mt-4 text-center text-xs text-zinc-500">
           <a href="/admin" className="underline-offset-2 hover:text-zinc-800 hover:underline">

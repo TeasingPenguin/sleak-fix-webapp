@@ -1,3 +1,4 @@
+import type { SetupItem } from "./setup";
 import type { Scope } from "./scope";
 import type {
   CategoryId,
@@ -174,6 +175,27 @@ export type ReviewSummary = { rating: number; reviews: number };
 export type ReviewDTO = { id: string; rating: number; scores: Record<string, number>; comment: string | null; at: number };
 
 /** The review a side can leave on a finished job, or has left. */
+/** A customer's request to cancel, as they are shown it. `canAsk` is whether the button is there. */
+export type CustomerCancel = { state: "none" | "pending" | "refused" | "cancelled"; canAsk: boolean; askedAt: number | null; likelyFine: boolean; note: string | null };
+/** The tradesman is told the customer asked, and when: never why. */
+export type TradeCancel = { askedAt: number };
+/** The open request, with what the admin needs to check before deciding. */
+export type AdminCancel = {
+  askedAt: number;
+  reason: string;
+  facts: {
+    daysSinceAccepted: number | null;
+    within14: boolean;
+    household: boolean;
+    earlyStart: boolean | null;
+    stage: string;
+    visit: { day: string; time: string | null; passed: boolean } | null;
+    workPhotos: number;
+    workSubmitted: boolean;
+    nothingStarted: boolean;
+  };
+};
+
 export type ReviewSlot = {
   /** Whether it can be left now: the job is finished, both sides have signed it off, and it hasn't been left yet. */
   can: boolean;
@@ -535,12 +557,26 @@ export type OutreachDTO = {
 };
 
 /** All that anybody with a trade's public link is sent about a job: the kind of work, the town, a rough place and the pictures. */
+/** A job on the public map. A video has no address of its own, only its poster frame. */
+export type PublicMapJob = {
+  id: string;
+  category: CategoryId;
+  title: string;
+  blurb: string | null;
+  town: string;
+  lat: number;
+  lng: number;
+  postedAt: number;
+  media: ({ id: string; kind: "image"; url: string; thumbUrl: string } | { id: string; kind: "video"; url: null; thumbUrl: string | null })[];
+};
+
 export type PublicJob = { category: CategoryId; town: string; lat: number; lng: number; media: MediaDTO[] };
 
 export type AdminJob = JobCommon & {
   role: "admin";
   /** Both sides' reviews of each other, once the job is finished. */
   reviews: AdminReview[];
+  cancel: AdminCancel | null;
   customer: {
     name: string;
     phone: string;
@@ -623,6 +659,7 @@ export type TradeJob = JobCommon & {
   start: StartDTO | null;
   /** Their review of the customer, once the job is finished. Null unless the job is theirs. */
   review: ReviewSlot | null;
+  cancel: TradeCancel | null;
   /** One letter of the customer's name and their reviews from other tradesmen. */
   customer: CustomerTrust;
 };
@@ -631,6 +668,7 @@ export type CustomerJob = JobCommon & {
   role: "customer";
   /** Their review of the tradesman, once the job is finished. */
   review: ReviewSlot | null;
+  cancel: CustomerCancel | null;
   addressLine: string;
   postcode: string;
   accessNotes: string;
@@ -923,6 +961,8 @@ export type TradeFeed = {
     hasAccount: boolean;
     /** How many things on their profile the admin has asked them to do again. Only the number: what and why are behind their account. */
     redo: number;
+    /** For somebody who signed themselves up: what they've added, and whether it's enough to see jobs. Null for anyone the admin added. */
+    setup: { have: SetupItem[]; needed: number; done: boolean } | null;
   };
   now: number;
 };

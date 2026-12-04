@@ -67,6 +67,18 @@ Open **Links & tradesmen** (top right).
 - A customer is every job with the same account, mobile or email. A name alone never
   joins two jobs, and if one customer's jobs have different names, all are shown.
 
+### The home page and the public map
+
+`/` is for tradesmen and customers: **Login as a…** and **Register as a…** on each side,
+with reasons to join, and a big **See the public map** button. Your own sign-in is
+`/admin` (a small link at the bottom; `/login` still gets there).
+
+The public map (`/map`) needs no account. Open, real jobs are pins; each opens a preview
+with the kind of work, the title, a sentence of the description (dropped if it looks like
+contact details), the town and a shaded circle about a kilometre wide. Photos open;
+videos show their first frame and "Video playback available with an account". Nothing
+names the customer or gives the address. Pins that would overlap share one with a count.
+
 ### On the map
 
 - A job's pin is its first photo. Hover for a preview, click for a bubble, **Open info**
@@ -207,6 +219,14 @@ of that is priced in.
   beside every price say so, and it has a box of its own. The app doesn't work out or
   add a charge: you do, and show them how. **You** still pay a tradesman's fair costs
   if they had set off.
+- **A customer can ask to cancel**, with **Cancel this job** on a job whose price was
+  accepted. Asking cancels nothing: they are told "Cancellation pending, subject to
+  checks" (and that it's allowed if they're inside their 14 days with nothing started).
+  You get a notification, the card on the board says **Cancel asked**, and the job shows
+  what to check: days since acceptance, the 14 days, an early start, the visit, photos of
+  the work. The tradesman sees that the customer asked (never why) and can agree, which
+  cancels it; or you cancel it, or turn it down with a note the customer reads. A
+  cancelled job is archived with its agreement kept. Refunds are still yours to make.
 - **Alert Local Tradesman**: on every job's card on the map, and at the top of its window.
   It texts up to 10 within 20 miles, for real, open jobs. Your own tradesmen who do that trade come
   first (they need that trade on their profile, a mobile, and a postcode or Google listing) and are told to log in. An AI
@@ -526,8 +546,15 @@ way in, with an email and a password, that also remembers things.
 - **A customer** makes one from their tracking page after sending a job (**Save your
   details**). From then on `/account` lists every job of theirs, and **Post a job**
   needs no link.
-- **There is no open sign-up.** An account can only be made from a link you have
-  already handed out.
+- **Anybody can register from the home page**, as a tradesman or a customer, with the
+  same two codes as below; a code is texted to the mobile they type, which is what proves
+  it's theirs. Links you hand out still work as before.
+- **A tradesman who registers themselves sees no jobs at first.** They have to add at
+  least two of: photo ID, a profile picture, a public liability certificate, or their
+  Google, Facebook or Yell page. An amber banner on their map says what's left. Adding is
+  enough to see jobs; you still check each thing before a customer is shown it.
+- **One email can have both kinds of account**, a tradesman's and a customer's, each with
+  its own password. Somebody with both gets a pill at the top of the map to switch.
 - **Two codes, one to the email and one to the mobile.** Sending the form doesn't make
   the account. A six-digit code goes to the email address and a different one is texted
   to the mobile, and the account exists once both have been typed in. Each code gets
@@ -647,7 +674,6 @@ is asked to send again.
 - ID checks by a service (Stripe Identity, Yoti and the like). The tick is given by you, from two photos or in person.
 - Staff sign-ins. Everybody who checks IDs or does anything else as the admin uses the one passcode, and the activity list can't say which of them it was.
 - Reading Facebook ratings automatically, until Meta has approved an app for it.
-- Open sign-up. An account can only be made from a link you have sent.
 - Sending money to a tradesman, and refunding a customer: both are done at your bank or
   in Stripe, and written down here.
 - Emailing a customer what they agreed to, a receipt (Stripe sends its own), or a

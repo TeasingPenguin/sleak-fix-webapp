@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminCancelCard } from "../job/cancel";
 import { Archive, ArchiveRestore, Banknote, Check, CirclePause, CirclePlay, CircleUserRound, ExternalLink, Hammer, Link2, Mail, Map as MapIcon, MapPin, MessageCircle, Pencil, Phone, Plus, ReceiptText, RotateCcw, StickyNote, Trash2, Trophy, Undo2, UserRound, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
@@ -344,6 +345,11 @@ export function AdminJobSection({
 
   return (
     <>
+      {job.cancel && (
+        <div className="mb-4">
+          <AdminCancelCard cancel={job.cancel} url={`/api/admin/jobs/${job.id}/cancel`} refresh={refresh} />
+        </div>
+      )}
       <Section
         title={`Prices${live.length ? ` · ${live.length}` : ""}`}
         action={

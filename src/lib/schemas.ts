@@ -658,3 +658,29 @@ export function fieldErrors(error: z.ZodError): Record<string, string> {
   }
   return out;
 }
+
+/** A customer asking to cancel. Why is optional, and only the admin reads it. */
+export const cancelRequestSchema = z.object({ reason: z.string().max(500).optional() });
+/** The admin's decision on a request to cancel. A refusal says why. */
+export const cancelDecisionSchema = z.object({ cancel: z.boolean(), note: z.string().max(500).optional() });
+
+/** Signing up from the home page, with no link. Both kinds need the two codes, like any other account. */
+export const registerSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("tradesman"),
+    email: emailSchema,
+    password: passwordSchema,
+    name: z.string().trim().min(2, "Enter your name").max(80),
+    businessName: text(100),
+    phone: mobile,
+    trades: z.array(z.enum(CATEGORY_IDS)).min(1, "Pick at least one trade").max(CATEGORY_IDS.length),
+    basePostcode: z.string().trim().min(5, "Enter the postcode you work from").max(10),
+  }),
+  z.object({
+    kind: z.literal("customer"),
+    email: emailSchema,
+    password: passwordSchema,
+    name: z.string().trim().min(2, "Tell us your name").max(80),
+    phone: mobile,
+  }),
+]);

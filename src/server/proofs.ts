@@ -1,4 +1,5 @@
 import { LINK_KIND_IDS, LINK_KINDS, OWN_FIGURES } from "@/lib/categories";
+import { SETUP_NEEDED, type SetupItem } from "@/lib/setup";
 import { portfolioItems } from "./portfolio";
 import { tradesmanSummary } from "./reviews";
 import { formatIsoDay } from "@/lib/format";
@@ -602,4 +603,28 @@ export function photoForPrice(db: Db, jobId: string, quoteId: string): { key: st
   const onOffer = row.shown === 1 && row.job_status === "open" && row.quote_status === "submitted";
   const theirs = row.winner === quoteId && row.quote_status === "accepted" && ["awarded", "in_progress", "completed"].includes(row.job_status);
   return theirs ? { key: row.key, soft: false } : onOffer ? { key: row.key, soft: true } : null;
+}
+
+/**
+ * For a tradesman who signed themselves up: which of `SETUP_ITEMS` they have
+ * added, and whether that's enough to see jobs. Null for anyone the admin
+ * added, who never has to. ID counts once both pictures are in, or the tick is given.
+ */
+export function setupOf(db: Db, t: Pick<TradesmanRow, "id" | "self_joined_at" | "photo_key" | "pl_doc_key" | "id_verified_at">): { have: SetupItem[]; needed: number; done: boolean } | null {
+  if (t.self_joined_at === null) return null;
+  const have: SetupItem[] = [];
+  const idIn = t.id_verified_at !== null || Boolean(db.prepare("SELECT 1 FROM id_checks WHERE tradesman_id = ? AND ready_at IS NOT NULL").get(t.id));
+  if (idIn) have.push("id");
+  if (t.photo_key) have.push("photo");
+  if (t.pl_doc_key) have.push("insurance");
+  const kinds = new Set((db.prepare("SELECT kind FROM trade_links WHERE tradesman_id = ? AND (external_id != '' OR url != '' OR name != '')").all(t.id) as { kind: string }[]).map((r) => r.kind));
+  for (const kind of ["google", "facebook", "yell"] as const) if (kinds.has(kind)) have.push(kind);
+  return { have, needed: SETUP_NEEDED, done: have.length >= SETUP_NEEDED };
+}
+
+/** Whether a tradesman is still to add enough to their profile before seeing jobs. */
+export function waitingForSetup(db: Db, tradesmanId: string): boolean {
+  const t = db.prepare("SELECT * FROM tradesmen WHERE id = ?").get(tradesmanId) as TradesmanRow | undefined;
+  const setup = t ? setupOf(db, t) : null;
+  return setup !== null && !setup.done;
 }

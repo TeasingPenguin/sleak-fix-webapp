@@ -1,5 +1,6 @@
 "use client";
 
+import { SETUP_ITEMS } from "@/lib/setup";
 import { ChevronRight, CircleUserRound, LockKeyhole, LogOut, MapPin, ReceiptText, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -106,7 +107,17 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
           </div>
         }
         banner={
-          me.redo > 0 ? (
+          me.setup && !me.setup.done ? (
+            <button type="button" onClick={() => setAccount("profile")} className="block w-full rounded-xl bg-amber-500 px-3 py-2 text-left text-[12.5px] text-amber-950 shadow-sm" data-testid="setup-banner" data-have={me.setup.have.length}>
+              <span className="block font-semibold">
+                Add {me.setup.needed - me.setup.have.length === 1 ? "one more thing" : `${me.setup.needed - me.setup.have.length} things`} to your profile to see jobs
+              </span>
+              <span className="mt-0.5 block leading-snug">
+                {SETUP_ITEMS.map((item) => `${me.setup?.have.includes(item.id) ? "✓ " : ""}${item.label}`).join(" · ")}
+              </span>
+              <span className="mt-1 block font-semibold underline underline-offset-2">Open my profile</span>
+            </button>
+          ) : me.redo > 0 ? (
             <button type="button" onClick={() => setAccount("profile")} className="flex h-9 w-full items-center gap-2 rounded-xl bg-red-600 px-3 text-left text-[12.5px] font-medium text-white shadow-sm" data-testid="redo-banner">
               <span className="min-w-0 truncate">{me.redo === 1 ? "Your profile: 1 thing to redo" : `Your profile: ${me.redo} things to redo`}</span>
               <span className="ml-auto shrink-0 underline underline-offset-2">{signedIn ? "See what" : me.hasAccount ? "Sign in" : "Make an account"}</span>

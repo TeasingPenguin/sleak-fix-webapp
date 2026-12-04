@@ -9,6 +9,7 @@ import { api, errorMessage } from "@/lib/client/api";
 import { cn } from "@/lib/cn";
 import { formatDay, formatIsoDay, formatPence } from "@/lib/format";
 import type { CustomerJob, PriceOption } from "@/lib/types";
+import { CustomerCancelCard } from "../job/cancel";
 import { ReviewCard } from "../job/reviews";
 import { hasTrust, TrustRow } from "../job/trust";
 import { ScopeLists } from "../job/scope";
@@ -118,6 +119,7 @@ export function PriceOptions({ job, acceptUrl, refresh, className, preview = fal
         {job.agreedScope && !job.terms.toConfirm && <ScopeLists scope={job.agreedScope} included="Included in your price" excluded="Not included in your price" className="" testId="agreed-scope" />}
         {job.start && !job.terms.toConfirm && <StartDate start={job.start} notBefore={job.notBefore} other="The tradesman" url={beside(acceptUrl, "start")} refresh={refresh} readOnly={preview} />}
         {job.bill && <PayCard bill={job.bill} acceptUrl={acceptUrl} preview={preview} />}
+        {job.cancel && <CustomerCancelCard cancel={job.cancel} url={beside(acceptUrl, "cancel")} refresh={refresh} readOnly={preview} />}
       </div>
     );
   }

@@ -6,7 +6,8 @@ import { BRAND } from "@/lib/brand";
 import { api, ApiFailure, errorMessage } from "@/lib/client/api";
 import { cn } from "@/lib/cn";
 import { isUkMobile, phoneDigits } from "@/lib/format";
-import { customerSignUpSchema, fieldErrors, tradeSignUpSchema } from "@/lib/schemas";
+import { CATEGORIES, CATEGORY_IDS, type CategoryId } from "@/lib/categories";
+import { customerSignUpSchema, fieldErrors, registerSchema, tradeSignUpSchema } from "@/lib/schemas";
 import type { MeDTO, SignupDTO } from "@/lib/types";
 import { Button } from "../ui/button";
 import { TextField } from "../ui/field";
@@ -108,8 +109,11 @@ export function SignUpForm({
   url,
   prefill,
   onCreated,
+  open = false,
 }: {
   kind: "tradesman" | "customer";
+  /** From the home page, with no link: the mobile is typed and texted, and a tradesman says what they do and where from. */
+  open?: boolean;
   /** Where the account is created: the tradesman's or the customer link's own address. */
   url: string;
   prefill: { name: string; businessName?: string; phone: string; email: string };
@@ -117,7 +121,9 @@ export function SignUpForm({
 }) {
   const [name, setName] = useState(prefill.name);
   const [businessName, setBusinessName] = useState(prefill.businessName ?? "");
-  const onFile = isUkMobile(prefill.phone);
+  const onFile = !open && isUkMobile(prefill.phone);
+  const [trades, setTrades] = useState<CategoryId[]>([]);
+  const [postcode, setPostcode] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState(prefill.email);
   const [password, setPassword] = useState("");
@@ -152,7 +158,9 @@ export function SignUpForm({
     event.preventDefault();
     if (busy) return;
     const typed = onFile ? "" : phone;
-    const parsed = kind === "tradesman" ? tradeSignUpSchema.safeParse({ email, password, name, businessName, phone: typed }) : customerSignUpSchema.safeParse({ email, password, name, phone: typed });
+    const parsed = open
+      ? registerSchema.safeParse(kind === "tradesman" ? { kind, email, password, name, businessName, phone: typed, trades, basePostcode: postcode } : { kind, email, password, name, phone: typed })
+      : kind === "tradesman" ? tradeSignUpSchema.safeParse({ email, password, name, businessName, phone: typed }) : customerSignUpSchema.safeParse({ email, password, name, phone: typed });
     // The form lets a mobile be left out, because usually there is one on file. Here there isn't, so it is needed.
     const missing: Errors = !onFile && !isUkMobile(typed) ? { phone: "Enter a UK mobile number we can text a code to" } : {};
     if (!parsed.success || missing.phone) {
@@ -241,11 +249,51 @@ export function SignUpForm({
               clear("phone");
             }}
             error={errors.phone}
-            hint={`We don't have a mobile for you yet. ${BRAND.company} will send a code to this one themselves, which can take a while`}
+            hint={open ? "We'll text a six-digit code to it" : `We don't have a mobile for you yet. ${BRAND.company} will send a code to this one themselves, which can take a while`}
             className={kind === "customer" ? undefined : "sm:col-span-2"}
           />
         )}
       </div>
+      {open && kind === "tradesman" && (
+        <>
+          <TextField
+            label="Postcode you work from"
+            name="signupPostcode"
+            autoComplete="postal-code"
+            value={postcode}
+            onChange={(e) => {
+              setPostcode(e.target.value);
+              clear("basePostcode");
+            }}
+            error={errors.basePostcode}
+            hint="So we can show you jobs nearby"
+          />
+          <fieldset data-testid="signup-trades">
+            <legend className="text-[13px] font-medium text-zinc-800">The work you do</legend>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {CATEGORY_IDS.map((id) => {
+                const on = trades.includes(id);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => {
+                      setTrades(on ? trades.filter((t) => t !== id) : [...trades, id]);
+                      clear("trades");
+                    }}
+                    className={cn("h-8 rounded-full px-3 text-[12.5px] font-medium ring-1 ring-inset", on ? "bg-zinc-900 text-white ring-zinc-900" : "bg-white text-zinc-700 ring-zinc-200 hover:bg-zinc-50")}
+                    data-testid={`signup-trade-${id}`}
+                  >
+                    {CATEGORIES[id].label}
+                  </button>
+                );
+              })}
+            </div>
+            {errors.trades && <p className="mt-1 text-xs text-red-600">{errors.trades}</p>}
+          </fieldset>
+        </>
+      )}
       <TextField
         label="Email"
         name="signupEmail"

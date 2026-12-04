@@ -134,7 +134,7 @@ export function AgreeBlock({ asked, scope, pricePence, pay, value, onChange, dis
 }
 
 /** The address beside the one prices are accepted at: `…/accept` → `…/confirm`, `…/pay`, `…/start` or `…/scope`. */
-export const beside = (acceptUrl: string, what: "confirm" | "pay" | "start" | "scope" | "review"): string => acceptUrl.replace(/accept$/, what);
+export const beside = (acceptUrl: string, what: "confirm" | "pay" | "start" | "scope" | "review" | "cancel"): string => acceptUrl.replace(/accept$/, what);
 
 /**
  * Shown when a price was accepted for a customer and they haven't ticked the

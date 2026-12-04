@@ -118,6 +118,16 @@ uploads, a route's access check or [`views.ts`](../src/server/views.ts).
   type is never texted by a service: its code waits for the admin.
 - **A new PIN, a revoked link or switching a tradesman off ends any account that was
   part-way through being made from it.**
+- **Registering from the home page is open, so it is limited.** It takes the same two
+  codes, and the typed mobile is texted, since there is nobody on file to be pretending
+  to be. One address can start 20 sign-ups an hour, and 200 a day are allowed in all, on
+  top of the per-number and daily texting ceilings above. A tradesman made this way sees
+  no jobs until two things are on their profile.
+- **The public map shows strangers nothing they could find a person with.** Open, real
+  jobs only: kind of work, title, a cut-down description with anything like contact
+  details dropped, the town, a point rounded to about a kilometre, and pictures, whose
+  location notes were removed on upload. Its picture route never sends a video file,
+  only its first frame, and refuses anything not on a public job.
 
 ### Consent and money
 

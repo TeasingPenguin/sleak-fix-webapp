@@ -682,7 +682,44 @@ const MIGRATIONS: string[] = [
   DROP TABLE accounts;
   ALTER TABLE accounts_new RENAME TO accounts;
   `,
+
+  /* A customer asking to cancel a job whose price they accepted. It waits until the tradesman agrees or the admin decides (Jordan, 3 December 2026). */ `
+  CREATE TABLE cancel_requests (
+    id              TEXT PRIMARY KEY,
+    job_id          TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    -- The accepted price it was asked about, and whose it was.
+    quote_id        TEXT,
+    tradesman_id    TEXT REFERENCES tradesmen(id) ON DELETE SET NULL,
+    reason          TEXT NOT NULL DEFAULT '',
+    asked_at        INTEGER NOT NULL,
+    trade_agreed_at INTEGER,
+    -- 'cancelled', 'refused' (by the admin) or 'withdrawn' (by the customer). Null while waiting.
+    outcome         TEXT,
+    decided_by      TEXT,
+    note            TEXT NOT NULL DEFAULT '',
+    decided_at      INTEGER
+  );
+  CREATE UNIQUE INDEX cancel_requests_one_open ON cancel_requests(job_id) WHERE outcome IS NULL;
+  `,
+  /* Signing up from the home page, with no link (Jordan, 3 December 2026). \`extra\` holds what a new tradesman typed beyond a sign-up's usual details; \`self_joined_at\` marks a tradesman who signed themselves up. */ `
+  ALTER TABLE signups ADD COLUMN extra TEXT;
+  ALTER TABLE tradesmen ADD COLUMN self_joined_at INTEGER;
+  `,
 ];
+
+export type CancelRequestRow = {
+  id: string;
+  job_id: string;
+  quote_id: string | null;
+  tradesman_id: string | null;
+  reason: string;
+  asked_at: number;
+  trade_agreed_at: number | null;
+  outcome: "cancelled" | "refused" | "withdrawn" | null;
+  decided_by: string | null;
+  note: string;
+  decided_at: number | null;
+};
 
 export type ReviewRow = {
   id: string;
@@ -938,6 +975,8 @@ export type TradesmanRow = {
   pl_added_by: string | null;
   pl_checked_at: number | null;
   pl_refused_reason: string;
+  /** Set when they signed themselves up from the home page rather than being added by the admin. */
+  self_joined_at: number | null;
 };
 
 export type IdCheckRow = {
@@ -1007,6 +1046,8 @@ export type SignupRow = {
   is_demo: number;
   expires_at: number;
   created_at: number;
+  /** JSON: a new tradesman's trades and base, when they signed up from the home page. */
+  extra: string | null;
 };
 
 export type AccountRow = {

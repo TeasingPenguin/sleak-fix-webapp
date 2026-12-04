@@ -93,6 +93,11 @@ function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: num
 
       <span className="mt-2.5 flex items-center gap-1.5">
         <CategoryChip job={job} short className="h-5 px-1.5 text-[11px]" />
+        {job.cancel && (
+          <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-red-100 px-1.5 text-[11px] font-semibold text-red-700" data-testid="card-cancel">
+            Cancel asked
+          </span>
+        )}
         {winner && (
           <span className="inline-flex h-5 min-w-0 items-center gap-1 rounded-full bg-zinc-100 px-1.5 text-[11px] font-medium text-zinc-700">
             <HardHat className="size-3 shrink-0 text-zinc-500" />
