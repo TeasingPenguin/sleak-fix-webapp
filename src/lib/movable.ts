@@ -6,6 +6,7 @@ export function movableOf(job: AdminJob): Movable {
   return {
     status: job.status,
     invoice: job.invoice,
+    internal: job.internal,
     hasWinner: Boolean(job.awardedQuoteId),
     livePrices: job.quotes.filter((q) => q.status === "submitted").length,
     archivedFrom: job.archivedFrom,

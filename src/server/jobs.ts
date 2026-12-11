@@ -270,11 +270,13 @@ export function setJobStatus(db: Db, id: string, status: JobStatus, now: number,
     const archivedFrom = status === "archived" ? job.status : null;
     if (reopening) {
       db.prepare("UPDATE quotes SET status = 'submitted', updated_at = ? WHERE job_id = ? AND status IN ('accepted', 'declined')").run(now, id);
-      db.prepare(`UPDATE jobs SET status = ?, ${FORGET_WINNER}, archived_from = ?, status_changed_at = ?, updated_at = ? WHERE id = ?`).run(status, archivedFrom, now, now, id);
+      db.prepare(`UPDATE jobs SET status = ?, ${FORGET_WINNER}, internal_at = NULL, archived_from = ?, status_changed_at = ?, updated_at = ? WHERE id = ?`).run(status, archivedFrom, now, now, id);
     } else {
       // Going back from finished to under way takes the bill off the customer's page. Archiving keeps it, for when the job comes back.
       const unfinished = job.status === "completed" && status !== "archived" ? `, ${STOP_ASKING}` : "";
-      db.prepare(`UPDATE jobs SET status = ?, archived_from = ?, status_changed_at = ?, updated_at = ?${unfinished} WHERE id = ?`).run(status, archivedFrom, now, now, id);
+      // No longer finished, it's no longer an internal job either; archiving keeps it, for when the job comes back.
+      const notInternal = status !== "completed" && status !== "archived" ? ", internal_at = NULL" : "";
+      db.prepare(`UPDATE jobs SET status = ?, archived_from = ?, status_changed_at = ?, updated_at = ?${unfinished}${notInternal} WHERE id = ?`).run(status, archivedFrom, now, now, id);
     }
     const verb: Record<JobStatus, string> = {
       open: job.status === "paused" && !job.awarded_quote_id ? "put live" : "reopened",

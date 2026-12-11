@@ -2,7 +2,7 @@
 
 import { originWords } from "@/lib/origin";
 import { AdminCancelCard } from "../job/cancel";
-import { Archive, ArchiveRestore, Banknote, Check, CirclePause, CirclePlay, CircleUserRound, ExternalLink, Hammer, Link2, Mail, Map as MapIcon, MapPin, MessageCircle, Pencil, Phone, Plus, ReceiptText, RotateCcw, StickyNote, Trash2, Trophy, Undo2, UserRound, X } from "lucide-react";
+import { Archive, ArchiveRestore, Banknote, Building2, Check, CirclePause, CirclePlay, CircleUserRound, ExternalLink, Hammer, Link2, Mail, Map as MapIcon, MapPin, MessageCircle, Pencil, Phone, Plus, ReceiptText, RotateCcw, StickyNote, Trash2, Trophy, Undo2, UserRound, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -646,6 +646,19 @@ export function AdminJobSection({
             <Button variant="secondary" size="sm" className="h-9" loading={pending === "status:completed"} onClick={() => setStatus("completed", "Marked complete")}>
               <Check className="size-3.5" />
               Mark complete
+            </Button>
+          )}
+          {/* Internal (Jordan, 11 December 2026): done by the business, so no tradesman is paid. The same move as dropping the card on the Internal column. */}
+          {job.status !== "archived" && !job.internal && job.invoice?.status !== "paid" && (
+            <Button variant="secondary" size="sm" className="h-9" onClick={() => onMove(job, "internal")} data-testid="mark-internal">
+              <Building2 className="size-3.5" />
+              Internal job
+            </Button>
+          )}
+          {job.internal && job.status === "completed" && (
+            <Button variant="secondary" size="sm" className="h-9" onClick={() => onMove(job, "completed")} data-testid="unmark-internal">
+              <Undo2 className="size-3.5" />
+              Not internal
             </Button>
           )}
           {onShowOnMap && job.status !== "archived" && (

@@ -25,6 +25,10 @@ each feature in full; `AGENTS.md` holds the rules the code keeps.
   **All**, always on screen, one at a time, remembered on each device. For the admin,
   tradesmen and customers with an account.
 - **A red calendar on each map pin**, bottom left, with how many days ago the job was posted.
+- **An Internal column after Paid**, for jobs you did yourself. Drop a finished job there (or
+  press **Internal job** in its window) and no tradesman's invoice is raised or can be paid,
+  even with yourself down as the tradesman, so nobody is paid twice. The customer is still
+  asked to pay. Paid and Internal are never both; dragging back to Completed undoes it.
 
 ### Fixed
 

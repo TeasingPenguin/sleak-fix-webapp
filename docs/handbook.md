@@ -545,6 +545,7 @@ somebody has a document with that face on it, not that the document is real. See
 | **In progress** | The tradesman has confirmed | They can do this themselves with **Book it in**. |
 | **Completed** | The work is done | Raises the tradesman's invoice, and asks the customer to pay ([Getting paid by customers](#getting-paid-by-customers)). They can do this themselves with **Mark as finished**. |
 | **Paid** | Finished and the tradesman settled | Asks for the date and reference, and marks the invoice as paid. (Whether the customer has paid you is shown in the job's window, not by a stage.) |
+| **Internal** | Finished, and done by you, so there's no tradesman to pay | Takes away the tradesman's unpaid invoice and raises none, with or without somebody down on the job (yourself, say). An invoice can't be paid while it's here, so nobody is paid twice, by hand or by any automatic payout added later. The customer is still asked to pay you as usual. Also **Internal job** in the job's window. A job whose tradesman has been paid can't go here; dragging it back to Completed makes it an ordinary job again. |
 
 Archived jobs are kept but taken off the map and the board; **Archive** on the board
 shows them, and bringing one back puts it where it was. A paid job can only go back to

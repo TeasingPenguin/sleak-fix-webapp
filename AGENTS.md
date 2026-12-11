@@ -455,12 +455,19 @@ accounts it is connected to. It is never in the repository.
   to `MapEngine` like everything else. Its pins have no exit animation on purpose: who
   is shown changes with every letter typed, and pins still fading out were found left
   behind, invisible and pressable.
+- **Internal jobs pay nobody** (`jobs.internal_at`, the Internal column; Jordan, 11 December 2026).
+  A finished job the business did itself: `ensureInvoice` raises no invoice for it and `payInvoice`
+  refuses one, whoever is down on the job, so it can never be paid twice. Paid and Internal are never
+  both (`checkMove`). Moving it anywhere but the archive takes the mark off. The customer is still
+  asked to pay. **Any automatic payout to tradesmen added later must pay only through an invoice, and
+  must skip internal jobs.**
 - **A job's stage is worked out, never stored.** `src/lib/stages.ts` has the stages and
   the rules for moving between them (`checkMove`), shared by the board and the server.
   `moveJob` in `src/server/pipeline.ts` is the one place a job's status, its prices and
   its invoice change together: route handlers call it rather than `setJobStatus`, so an
   invoice can't be left behind on a job that is no longer finished. A new rule goes in
-  `checkMove` (and its tests in `tests/unit/pipeline.test.ts`), not in a component.
+  `checkMove` (and its tests in `tests/unit/pipeline.test.ts`), not in a component. The stages are
+  the status plus two worked out from it: Paid (the tradesman's invoice is paid) and Internal.
 - **Business rules live in `src/server/*.ts` as plain functions that take the database**
   (`jobs.ts`, `quotes.ts`, `links.ts`, `tradesmen.ts`). They are unit-tested against an
   in-memory database. Route files stay thin.

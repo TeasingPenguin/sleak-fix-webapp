@@ -480,6 +480,11 @@ export function Sheet({ jobs, stageFor, moving, onMove, onOpen, refresh }: Sheet
                             Due · pay
                           </button>
                         )
+                      ) : row.job.internal ? (
+                        // Internal: done by the business, so there's no tradesman's invoice to pay.
+                        <span className="inline-flex h-[22px] items-center rounded-full bg-violet-100 px-2 text-[11.5px] font-medium text-violet-800" data-testid="sheet-invoice" data-status="internal">
+                          Internal
+                        </span>
                       ) : (
                         <span className="text-zinc-300">–</span>
                       )}

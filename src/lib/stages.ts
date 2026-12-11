@@ -3,16 +3,17 @@ import type { JobStatus } from "./categories";
 /**
  * The stages a job passes through on the admin's board, left to right.
  *
- * A stage is the job's status with one addition: a completed job whose
- * tradesman has been paid counts as "paid". Nothing stores a stage; it is
+ * A stage is the job's status with two additions: a completed job whose
+ * tradesman has been paid counts as "paid", and a completed job the business
+ * did itself counts as "internal" (nobody to pay, so it never reaches Paid). Nothing stores a stage; it is
  * always worked out from the job and its invoice, here, so the board, the
  * sheet and the server can never disagree about where a job sits.
  */
-export const STAGE_IDS = ["paused", "open", "awarded", "in_progress", "completed", "paid", "archived"] as const;
+export const STAGE_IDS = ["paused", "open", "awarded", "in_progress", "completed", "paid", "internal", "archived"] as const;
 export type StageId = (typeof STAGE_IDS)[number];
 
 /** The columns of the board. Archived jobs are kept off it unless asked for. */
-export const BOARD_STAGE_IDS = ["paused", "open", "awarded", "in_progress", "completed", "paid"] as const satisfies readonly StageId[];
+export const BOARD_STAGE_IDS = ["paused", "open", "awarded", "in_progress", "completed", "paid", "internal"] as const satisfies readonly StageId[];
 
 export type Stage = {
   id: StageId;
@@ -84,6 +85,17 @@ export const STAGES: Record<StageId, Stage> = {
     glow: "#5eead4",
     tint: "#ccfbf1",
   },
+  // Jordan, 11 December 2026: a job done by the business itself. The customer still pays (Getting paid
+  // works as before); what this says is that no tradesman is owed anything, so no invoice is raised.
+  internal: {
+    id: "internal",
+    label: "Internal",
+    hint: "Done by us: no tradesman to pay",
+    empty: "Drop a finished job here if you did it yourself, so nobody is paid for it twice.",
+    color: "#6d28d9",
+    glow: "#c4b5fd",
+    tint: "#ede9fe",
+  },
   archived: {
     id: "archived",
     label: "Archived",
@@ -99,9 +111,12 @@ export const STAGES: Record<StageId, Stage> = {
 export type Stageable = {
   status: JobStatus;
   invoice?: { status: "due" | "paid" } | null;
+  /** Done by the business itself (`jobs.internal_at`). Only the admin's jobs say. */
+  internal?: boolean;
 };
 
 export function stageOf(job: Stageable): StageId {
+  if (job.status === "completed" && job.internal) return "internal";
   if (job.status === "completed" && job.invoice?.status === "paid") return "paid";
   return job.status;
 }
@@ -161,8 +176,11 @@ export function checkMove(job: Movable, to: StageId): MoveCheck {
     return job.livePrices > 0 ? { kind: "needs_winner" } : { kind: "blocked", reason: "There are no prices on this job yet, so there's nobody to award it to." };
   }
   if (to === "paid") {
-    if (!job.hasWinner) return { kind: "blocked", reason: "Nobody has been awarded this job, so there's nobody to pay." };
+    if (!job.hasWinner) return { kind: "blocked", reason: "Nobody has been awarded this job, so there's nobody to pay. If you did it yourself, drop it on Internal." };
     return { kind: "needs_payment" };
   }
+  // Internal: done by the business, so it is finished with nobody to pay. From any stage, with or without
+  // somebody on it. (A job whose tradesman has been paid was turned away above: undo that first.)
+  if (to === "internal") return { kind: "ok" };
   return { kind: "ok" };
 }

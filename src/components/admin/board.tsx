@@ -57,6 +57,8 @@ function dropLabel(check: MoveCheck, to: StageId, how: "Drop" | "Press" = "Drop"
 function moneyLine(job: AdminJob, stage: StageId): { text: string; tone: string } {
   const winner = winnerOf(job);
   const cost = costOf(job);
+  // Done by the business: there is no tradesman to pay, whoever is down on it.
+  if (stage === "internal") return { text: "Internal · nobody to pay", tone: "text-violet-700" };
   if (winner && cost !== null) {
     if (stage === "paid") return { text: `Paid ${formatPence(cost)}${job.invoice?.paidAt ? ` · ${formatDay(job.invoice.paidAt)}` : ""}`, tone: "text-teal-700" };
     if (stage === "completed") return { text: `${formatPence(cost)} to pay`, tone: "text-sky-700" };

@@ -247,6 +247,7 @@ export function adminFeed(db: Db, now: number): AdminFeed {
         invoice: invoice ? invoiceDTO(invoice, photoCounts.get(`${job.id}:${invoice.tradesman_id}`)) : null,
         statusChangedAt: job.status_changed_at ?? job.updated_at,
         archivedFrom: job.archived_from,
+        internal: job.internal_at != null,
         payingAs: isPayingAs(job.paying_as) ? job.paying_as : null,
         agreements: agreements.get(job.id) ?? [],
         customerToConfirm: customerToConfirm(db, job),

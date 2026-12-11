@@ -721,6 +721,9 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX bio_checks_by_tradesman ON bio_checks(tradesman_id, created_at);
   `,
+  /* An internal job (Jordan, 11 December 2026): one the business did itself, so there is no tradesman to pay. Set by dragging a finished job to the Internal column; while it is set, no invoice is raised for the job and none can be paid, so nobody is paid twice. */ `
+  ALTER TABLE jobs ADD COLUMN internal_at INTEGER;
+  `,
 ];
 
 export type BioCheckRow = {
@@ -872,6 +875,8 @@ export type JobRow = {
   payment_asked_at: number | null;
   /** `YYYY-MM-DD`. */
   payment_due_on: string | null;
+  /** When it was marked as done by the business itself (the Internal column): no tradesman is paid for it. */
+  internal_at: number | null;
   late_fee_pence: number;
   late_fee_note: string;
   /** `YYYY-MM-DD`: the day suggested or agreed for the work to start. */

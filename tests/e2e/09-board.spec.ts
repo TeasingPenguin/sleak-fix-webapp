@@ -311,4 +311,36 @@ test.describe("the board", () => {
     });
     expect(sticksOut).toBe(0);
   });
+
+  test("a job done by the business goes in Internal, where nobody is paid for it", async ({ admin, adminPage: page }) => {
+    const { job } = await awardedJob(admin, "Board: done in-house", "Ivy Inhouse", "Board In-house Ltd");
+    await moveJob(admin, job.id, "completed");
+    expect((await jobIn(admin, job.id)).invoice).toMatchObject({ status: "due" });
+    await openBoard(page);
+    const card = boardCard(page, job.id);
+    await expect(card).toHaveAttribute("data-stage", "completed", { timeout: 15_000 });
+
+    // Dropped on Internal: the tradesman's invoice goes, and the card says there is nobody to pay.
+    await expect(boardColumn(page, "internal")).toContainText("Internal");
+    await dragCard(page, card, boardColumn(page, "internal"));
+    await expect(card).toHaveAttribute("data-stage", "internal");
+    await expect(card.getByTestId("card-money")).toHaveText("Internal · nobody to pay");
+    await expect.poll(async () => (await jobIn(admin, job.id)).invoice).toBeNull();
+    // Paid and Internal are never both: moving it to Paid takes it out of Internal and pays the one tradesman
+    // once, and a job whose tradesman has been paid can't then go to Internal.
+    const paid = await admin.post(`/api/admin/jobs/${job.id}/move`, { data: { to: "paid", payment: { ref: "ONCE", withoutPhotos: true } } });
+    expect(paid.status(), await paid.text()).toBe(200);
+    expect((await jobIn(admin, job.id)).invoice).toMatchObject({ status: "paid" });
+    const back = await admin.post(`/api/admin/jobs/${job.id}/move`, { data: { to: "internal" } });
+    expect(back.status()).toBe(409);
+
+    // From the job window too, for a phone.
+    const other = await createJob(admin, "Board: in-house from the window");
+    await page.reload();
+    await openBoard(page);
+    await boardCard(page, other.id).click();
+    await page.getByTestId("mark-internal").click();
+    await expect(boardCard(page, other.id)).toHaveAttribute("data-stage", "internal");
+    await expect(page.getByTestId("unmark-internal")).toBeVisible();
+  });
 });

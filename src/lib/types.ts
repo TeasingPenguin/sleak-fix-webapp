@@ -637,6 +637,8 @@ export type AdminJob = JobCommon & {
   statusChangedAt: number;
   /** For an archived job, the status it had before. */
   archivedFrom: string | null;
+  /** Done by the business itself: the Internal column, with no tradesman to pay (Jordan, 11 December 2026). */
+  internal: boolean;
   /** How the customer said they are paying, once they have. */
   payingAs: PayingAs | null;
   /** Everything either side has ticked on this job, oldest first. */

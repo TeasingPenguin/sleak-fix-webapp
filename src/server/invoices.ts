@@ -63,6 +63,9 @@ function nextNumber(db: Db): string {
 export function ensureInvoice(db: Db, job: JobRow, now: number, actor: Actor = "system"): InvoiceRow | null {
   const existing = invoiceForJob(db, job.id);
   if (!job.awarded_quote_id) return existing ?? null;
+  // Internal: the business did it itself, so nobody is owed for it (Jordan, 11 December 2026). This is what
+  // stops a double payment: with no invoice, there is nothing to pay, by hand or by any payout added later.
+  if (job.internal_at != null) return existing ?? null;
   const quote = db.prepare("SELECT * FROM quotes WHERE id = ?").get(job.awarded_quote_id) as QuoteRow | undefined;
   if (!quote) return existing ?? null;
   // Already invoiced for whoever has the job now: nothing to do.
@@ -104,6 +107,9 @@ export function dropUnpaidInvoice(db: Db, jobId: string): number {
 export function payInvoice(db: Db, id: string, payment: { paidAt: number; ref: string; withoutPhotos?: boolean }, now: number): InvoiceRow {
   const invoice = requireInvoice(db, id);
   if (invoice.status === "paid") throw conflict("That invoice has already been marked as paid.", "already_paid");
+  // An internal job's work was the business's own: never pay a tradesman for it, whatever invoice is about.
+  const internal = db.prepare("SELECT internal_at FROM jobs WHERE id = ?").get(invoice.job_id) as { internal_at: number | null } | undefined;
+  if (internal?.internal_at != null) throw conflict("This is an internal job, done by you, so there's nobody to pay. Move it back to Completed first if that was a mistake.", "internal_job");
   const photos = workPhotoCount(db, invoice.job_id, invoice.tradesman_id);
   if (!photosIn(photos) && !payment.withoutPhotos) {
     const missing = photos.before === 0 && photos.after === 0 ? "before or after photos" : photos.before === 0 ? "before photos" : "after photos";

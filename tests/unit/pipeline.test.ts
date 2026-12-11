@@ -26,7 +26,7 @@ describe("stages", () => {
 
   it("every stage has a label, and the board shows all but the archive, in order", () => {
     for (const id of STAGE_IDS) expect(STAGES[id].label.length).toBeGreaterThan(0);
-    expect([...BOARD_STAGE_IDS]).toEqual(["paused", "open", "awarded", "in_progress", "completed", "paid"]);
+    expect([...BOARD_STAGE_IDS]).toEqual(["paused", "open", "awarded", "in_progress", "completed", "paid", "internal"]);
   });
 });
 
@@ -483,5 +483,68 @@ describe("changing who is on a job", () => {
     assignWinner(db, job.id, tradesman, { ...QUOTE, askedVersion: undefined }, NOW + 3 * HOUR);
     payInvoice(db, invoiceForJob(db, job.id)!.id, PAYMENT, NOW + 3 * HOUR);
     expect(() => assignWinner(db, job.id, other, { ...QUOTE, askedVersion: undefined }, NOW + 4 * HOUR)).toThrow(/already paid/);
+  });
+});
+
+describe("internal jobs (done by the business, nobody to pay)", () => {
+  it("are their own stage, reachable from anywhere but a job whose tradesman was paid", () => {
+    expect(stageOf({ status: "completed", internal: true })).toBe("internal");
+    // Only a finished job is internal: anything else is its status.
+    expect(stageOf({ status: "in_progress", internal: true })).toBe("in_progress");
+    const base: Movable = { status: "open", hasWinner: false, livePrices: 0 };
+    expect(checkMove(base, "internal")).toEqual({ kind: "ok" });
+    expect(checkMove({ ...base, status: "completed", hasWinner: true }, "internal")).toEqual({ kind: "ok" });
+    expect(checkMove({ ...base, status: "completed", hasWinner: true, invoice: { status: "paid" } }, "internal").kind).toBe("blocked");
+    expect(checkMove({ ...base, status: "completed", internal: true }, "completed")).toEqual({ kind: "ok" });
+    // With nobody on it, Paid says to use Internal.
+    expect(checkMove({ ...base, status: "completed" }, "paid")).toMatchObject({ kind: "blocked", reason: expect.stringContaining("Internal") });
+  });
+
+  it("never raise or pay a tradesman's invoice, so nobody is paid twice, and moving out puts it back", () => {
+    const db = makeDb();
+    const { job, tradesman } = awardedJob(db);
+    confirmJob(db, job, tradesman, "tradesman", NOW, BOOKED);
+    moveJob(db, job.id, "completed", { now: NOW + HOUR });
+    const raised = invoiceForJob(db, job.id)!;
+    expect(raised.status).toBe("due");
+
+    // Dropped on Internal: the unpaid invoice goes, and none comes back however it is nudged.
+    moveJob(db, job.id, "internal", { now: NOW + 2 * HOUR });
+    expect(requireJob(db, job.id)).toMatchObject({ status: "completed", internal_at: NOW + 2 * HOUR });
+    expect(stage(db, job)).toBe("internal");
+    expect(invoiceForJob(db, job.id)).toBeUndefined();
+    expect(ensureInvoice(db, requireJob(db, job.id), NOW)).toBeNull();
+    // The customer is still asked to pay: Jordan is paid for his own work.
+    expect(requireJob(db, job.id).payment_asked_at).not.toBeNull();
+    // Even an invoice slipped in some other way can't be paid.
+    db.prepare("INSERT INTO invoices (id, number, job_id, tradesman_id, job_ref, job_title, job_area, amount_pence, vat_mode, is_demo, created_at, updated_at) SELECT 'sneaky', 'INV-X', job_id, tradesman_id, job_ref, job_title, job_area, amount_pence, vat_mode, is_demo, created_at, updated_at FROM (SELECT ? AS job_id, ? AS tradesman_id, 'SF' AS job_ref, 't' AS job_title, '' AS job_area, 100 AS amount_pence, 'none' AS vat_mode, 0 AS is_demo, ? AS created_at, ? AS updated_at)").run(job.id, tradesman.id, NOW, NOW);
+    expect(() => payInvoice(db, "sneaky", PAYMENT, NOW)).toThrow(/internal job/);
+    db.prepare("DELETE FROM invoices WHERE id = 'sneaky'").run();
+
+    // Back to Completed: not internal any more, and the tradesman's invoice is raised again.
+    moveJob(db, job.id, "completed", { now: NOW + 3 * HOUR });
+    expect(requireJob(db, job.id).internal_at).toBeNull();
+    expect(invoiceForJob(db, job.id)).toMatchObject({ status: "due", tradesman_id: tradesman.id });
+
+    // Internal again, then archived and restored: it comes back internal, still with nobody to pay.
+    moveJob(db, job.id, "internal", { now: NOW + 4 * HOUR });
+    moveJob(db, job.id, "archived", { now: NOW + 5 * HOUR });
+    moveJob(db, job.id, "completed", { now: NOW + 6 * HOUR });
+    expect(invoiceForJob(db, job.id)).toMatchObject({ status: "due" });
+    expect(requireJob(db, job.id).internal_at).toBeNull();
+  });
+
+  it("work with nobody on the job, and a job reopened stops being internal", () => {
+    const db = makeDb();
+    const job = addJob(db);
+    moveJob(db, job.id, "internal", { now: NOW });
+    expect(stage(db, job)).toBe("internal");
+    // Putting a tradesman on it afterwards (themselves, say) raises no invoice.
+    const own = addTradesman(db, "Jordan", "Sleak Property Services LTD").row;
+    assignWinner(db, job.id, own, { ...QUOTE, askedVersion: undefined }, NOW + HOUR);
+    expect(stage(db, job)).toBe("internal");
+    expect(invoiceForJob(db, job.id)).toBeUndefined();
+    moveJob(db, job.id, "open", { now: NOW + 2 * HOUR });
+    expect(requireJob(db, job.id).internal_at).toBeNull();
   });
 });

@@ -23,12 +23,12 @@ const statusOf = (job: JobRow): JobStatus => ((JOB_STATUS_IDS as readonly string
 
 function movable(db: Db, job: JobRow, invoice: InvoiceRow | undefined): Movable {
   const live = db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE job_id = ? AND status = 'submitted'").get(job.id) as { n: number };
-  return { status: statusOf(job), invoice: invoice ?? null, hasWinner: Boolean(job.awarded_quote_id), livePrices: live.n, archivedFrom: job.archived_from };
+  return { status: statusOf(job), invoice: invoice ?? null, internal: job.internal_at != null, hasWinner: Boolean(job.awarded_quote_id), livePrices: live.n, archivedFrom: job.archived_from };
 }
 
 /** The stage a job is in right now. */
 export function stageOfJob(db: Db, job: JobRow): StageId {
-  return stageOf({ status: statusOf(job), invoice: invoiceForJob(db, job.id) ?? null });
+  return stageOf({ status: statusOf(job), invoice: invoiceForJob(db, job.id) ?? null, internal: job.internal_at != null });
 }
 
 export type Payment = {
@@ -58,6 +58,9 @@ export function toPayment(input: PaymentInput, now: number): Payment {
  * - Into Paid: the invoice is marked paid, which needs `payment`.
  * - Back out of Completed: the unpaid invoice is taken away again.
  * - Back to Open or Paused: every price is live again and the agreement is forgotten.
+ * - Into Internal: finished, done by the business itself, so its unpaid invoice goes and no other is
+ *   raised (`ensureInvoice`, `payInvoice`). The customer is still asked to pay as for any finished job.
+ *   Moving it anywhere else takes the mark off again (Jordan, 11 December 2026).
  */
 export function moveJob(db: Db, jobId: string, to: StageId, options: { now: number; quoteId?: string; customerPricePence?: number; payment?: Payment }): JobRow {
   const { now } = options;
@@ -83,9 +86,26 @@ export function moveJob(db: Db, jobId: string, to: StageId, options: { now: numb
       job = awardQuote(db, job.id, options.quoteId, now, { by: "admin", pricePence: options.customerPricePence });
     }
 
+    // Leaving Internal for another stage takes the mark off first, so a finished job gets its invoice again.
+    if (to !== "internal" && to !== "archived" && job.internal_at != null) {
+      db.prepare("UPDATE jobs SET internal_at = NULL, updated_at = ? WHERE id = ?").run(now, job.id);
+      job = requireJob(db, job.id);
+    }
+
     switch (to) {
       case "archived":
         return setJobStatus(db, job.id, "archived", now);
+
+      case "internal": {
+        job = setJobStatus(db, job.id, "completed", now);
+        db.prepare("UPDATE jobs SET internal_at = ?, updated_at = ? WHERE id = ?").run(now, now, job.id);
+        // Nobody to pay: an invoice raised before it was marked goes (a paid one was turned away by checkMove).
+        dropUnpaidInvoice(db, job.id);
+        logEvent(db, { type: "job.internal", actor: "admin", jobId: job.id, summary: `${job.ref} ${job.title} marked as an internal job: done by you, with no tradesman to pay` }, now);
+        job = requireJob(db, job.id);
+        askWhenFinished(db, job, now);
+        return requireJob(db, job.id);
+      }
 
       case "paused":
       case "open":
