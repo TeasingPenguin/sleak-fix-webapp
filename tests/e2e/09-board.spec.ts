@@ -259,6 +259,25 @@ test.describe("the board", () => {
     expect((await refused.json()).error).toBe("move_blocked");
   });
 
+  test("the first and last columns can both be seen in full, at a laptop's width and a phone's", async ({ adminPage: page }) => {
+    for (const [width, height] of [[1280, 720], [900, 700], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await openBoard(page);
+      const edges = async () =>
+        page.getByTestId("board-scroll").evaluate((scroller) => {
+          const cols = [...scroller.querySelectorAll('[data-testid="board-column"]')];
+          const box = scroller.getBoundingClientRect();
+          return { left: cols[0].getBoundingClientRect().left - box.left, right: box.right - cols[cols.length - 1].getBoundingClientRect().right };
+        });
+      await page.getByTestId("board-scroll").evaluate((s) => s.scrollTo({ left: 0 }));
+      await expect.poll(async () => (await edges()).left).toBeGreaterThanOrEqual(0);
+      await page.getByTestId("board-scroll").evaluate((s) => s.scrollTo({ left: s.scrollWidth }));
+      // Once any snapping has settled, the last column is still all on the screen.
+      await page.waitForTimeout(600);
+      expect((await edges()).right, `at ${width}px wide`).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   test("a finished job with nobody on it can say who did it, and a long payment reference stays inside the window", async ({ admin, adminPage: page }) => {
     const own = await createTradesman(admin, "Jo Board", "Board Own Services");
     const job = await createJob(admin, "Board: done by us");
@@ -267,6 +286,8 @@ test.describe("the board", () => {
     await openBoard(page);
     const card = boardCard(page, job.id);
     await expect(card).toHaveAttribute("data-stage", "completed", { timeout: 15_000 });
+    // Every column from Awarded on adds up what its jobs come to, even with nobody on them, £0 included.
+    for (const stage of ["awarded", "in_progress", "completed", "paid", "internal"]) await expect(boardColumn(page, stage).getByTestId("column-total")).toBeVisible();
     await card.click();
     const detail = page.getByTestId("job-detail");
     await expect(detail).toContainText("Nobody is down as doing this job");

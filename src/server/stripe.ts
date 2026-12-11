@@ -7,9 +7,10 @@ import { rateTake } from "./guard";
  *
  * Three calls, and nothing else: start a checkout, ask what became of one,
  * and close one that is no longer wanted. The money goes to the business's
- * own Stripe account (`STRIPE_SECRET_KEY`, which can be a restricted key that
- * is only allowed to read and write Checkout Sessions). Paying tradesmen is
- * not done through Stripe at all.
+ * own Stripe account (`STRIPE_SECRET_KEY`, which can be a restricted key).
+ * `call` is shared by `biometric.ts` (ID checks) and `payouts.ts` (paying
+ * tradesmen through Stripe Connect, from 11 December 2026), so every request
+ * to Stripe counts against the same daily allowance.
  *
  * Like every outside service here it is optional. With no key the customer is
  * not offered a card payment, and the admin records what was paid by hand.
@@ -48,6 +49,8 @@ export class StripeFailed extends Error {
     message: string,
     /** What Stripe answered with, when it answered. */
     readonly status: number | null = null,
+    /** Stripe's own code for a refusal (`balance_insufficient`, say), when it gave one. Only ever a plain word. */
+    readonly code: string | null = null,
   ) {
     super(message);
   }
@@ -119,9 +122,18 @@ export async function call(env: Env, fetcher: Fetcher, method: "GET" | "POST", p
   }
   if (!response.ok) {
     // Its words go in the server's log, with anything that looks like a key taken out. The customer is only told it didn't work.
-    const said = (await response.text().catch(() => "")).replace(/\b[rsp]k_(live|test)_[A-Za-z0-9*]+/g, "[key]").slice(0, 300);
-    console.error(`[stripe] ${method} ${path.replace(/(cs|vs)_[A-Za-z0-9_]+/, "$1_…")} answered ${response.status}: ${said}`);
-    throw new StripeFailed(`Stripe answered ${response.status}.`, response.status);
+    const text = await response.text().catch(() => "");
+    const said = text.replace(/\b[rsp]k_(live|test)_[A-Za-z0-9*]+/g, "[key]").slice(0, 300);
+    console.error(`[stripe] ${method} ${path.replace(/(cs|vs|acct|tr|pi)_[A-Za-z0-9_]+/, "$1_…")} answered ${response.status}: ${said}`);
+    // Its code, and nothing else of what it said, is kept for the caller to explain (a payout refused for want of balance, say).
+    let code: string | null = null;
+    try {
+      const raw = (JSON.parse(text) as { error?: { code?: unknown } }).error?.code;
+      if (typeof raw === "string" && /^[a-z_]{1,60}$/.test(raw)) code = raw;
+    } catch {
+      // Not JSON: no code.
+    }
+    throw new StripeFailed(`Stripe answered ${response.status}.`, response.status, code);
   }
   return response.json().catch(() => null);
 }

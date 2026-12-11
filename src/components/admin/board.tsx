@@ -54,6 +54,9 @@ function dropLabel(check: MoveCheck, to: StageId, how: "Drop" | "Press" = "Drop"
 }
 
 /** The line of money on a card, which means something different at each stage. */
+/** The columns whose header always adds up what their jobs come to. */
+const TALLIED: StageId[] = ["awarded", "in_progress", "completed", "paid", "internal"];
+
 function moneyLine(job: AdminJob, stage: StageId): { text: string; tone: string } {
   const winner = winnerOf(job);
   const cost = costOf(job);
@@ -116,6 +119,20 @@ function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: num
           // A finished job whose customer can't pay yet: nothing is on their page until there's a charge and they've been asked.
           <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" data-testid="card-not-asked" title={job.bill.pricePence === null ? "Set what you're charging under Money, then press Ask for payment: until then their page has no way to pay" : "Press Ask for payment in the job: until then their page has no way to pay"}>
             {job.bill.pricePence === null ? "No charge set" : "Not asked to pay"}
+          </span>
+        )}
+        {stage === "completed" && job.payout && ["scheduled", "stopped", "failed", "sending"].includes(job.payout.state) && (
+          // The tradesman's Stripe payout (payouts.ts): when it goes, or that it needs the admin, so it can be stopped in time.
+          <span
+            className={cn(
+              "inline-flex h-5 shrink-0 items-center rounded-full px-1.5 text-[11px] font-semibold",
+              job.payout.state === "failed" ? "bg-red-100 text-red-700" : job.payout.state === "stopped" ? "bg-amber-100 text-amber-800" : "bg-violet-100 text-violet-800",
+            )}
+            data-testid="card-payout"
+            data-state={job.payout.state}
+            title={job.payout.state === "scheduled" && job.payout.dueAt ? `The tradesman is paid by Stripe on ${formatDay(job.payout.dueAt)} unless you stop it` : (job.payout.error ?? job.payout.reason ?? "")}
+          >
+            {job.payout.state === "scheduled" && job.payout.dueAt ? `Payout ${formatDay(job.payout.dueAt)}` : job.payout.state === "stopped" ? "Payout stopped" : job.payout.state === "failed" ? "Payout failed" : "Paying now"}
           </span>
         )}
         {job.bill.paidPence > 0 && (
@@ -310,7 +327,11 @@ function Column({
   const target = check !== null && check.kind !== "same" && check.kind !== "blocked";
   const refused = check?.kind === "blocked";
   const carrying = carryId !== null && held !== null;
-  const total = jobs.reduce((sum, job) => sum + (winnerOf(job) ? (costOf(job) ?? 0) : 0), 0);
+  // What the column's jobs come to (Jordan, 11 December 2026): what the tradesman is paid where somebody is on the job,
+  // otherwise what the customer is charged, so a job done by the business or with nobody down on it still counts.
+  // Always shown, £0 included, on every column from Awarded on; before that there's nothing agreed to add up.
+  const total = jobs.reduce((sum, job) => sum + (winnerOf(job) ? (costOf(job) ?? 0) : (job.customerPricePence ?? 0)), 0);
+  const tallied = TALLIED.includes(stage);
 
   return (
     <motion.section
@@ -325,7 +346,7 @@ function Column({
       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1], delay: intro ? index * 0.04 : 0 }}
       onClick={carrying && target ? onPutDown : undefined}
       className={cn(
-        "relative flex w-[84vw] max-w-[300px] shrink-0 snap-center flex-col rounded-3xl p-1.5 ring-1 ring-inset transition-[background-color,box-shadow] duration-200 ease-out sm:w-[292px]",
+        "relative flex w-[84vw] max-w-[300px] shrink-0 snap-center first:snap-start last:snap-end flex-col rounded-3xl p-1.5 ring-1 ring-inset transition-[background-color,box-shadow] duration-200 ease-out sm:w-[292px]",
         // Solid colours, not see-through ones: the header sticks, and cards must not show through it.
         "bg-[#f8f7f3] ring-zinc-900/[0.06]",
         target && !isOver && "bg-[#fcfbf9] ring-zinc-900/10",
@@ -346,8 +367,12 @@ function Column({
               </motion.span>
             </AnimatePresence>
           </span>
-          {total > 0 && <span className="ml-auto text-[12px] font-medium tabular-nums text-zinc-500">{formatPence(total)}</span>}
-          {action && <span className={cn(total > 0 ? "" : "ml-auto")}>{action}</span>}
+          {(tallied || total > 0) && (
+            <span className="ml-auto text-[12px] font-medium tabular-nums text-zinc-500" data-testid="column-total" title="What these jobs come to: what the tradesman is paid where somebody is on the job, otherwise what you charge">
+              {formatPence(total)}
+            </span>
+          )}
+          {action && <span className={cn(tallied || total > 0 ? "" : "ml-auto")}>{action}</span>}
         </div>
         <p className="mt-0.5 min-h-[18px] text-[12px] leading-snug text-zinc-500">
           {check && (isOver || (carrying && check.kind !== "same")) ? <span className={cn("font-medium", refused ? "text-red-600" : "text-brand-700")}>{dropLabel(check, stage, carrying ? "Press" : "Drop")}</span> : info.hint}
@@ -573,10 +598,13 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
         <LayoutGroup id="board">
           <motion.div
             layoutScroll
-            className={cn("scroll-slim min-h-0 flex-1 overflow-auto overscroll-contain px-3 pb-24 lg:px-4", !isDesktop && "snap-x snap-mandatory scroll-px-3", dragId && "!snap-none")}
+            // The side margins are on the row of columns, not on the scroller (Jordan, 11 December 2026): some browsers leave a
+            // scroller's own end padding out of how far it scrolls, which left the first and last columns hanging off the screen.
+            // Snapping is `proximity`, so it never pulls the view back off either end.
+            className={cn("scroll-slim min-h-0 flex-1 overflow-auto overscroll-contain pb-24", !isDesktop && "snap-x snap-proximity scroll-px-3", dragId && "!snap-none")}
             data-testid="board-scroll"
           >
-            <div className="flex min-h-full w-max items-stretch gap-2.5">
+            <div className="flex min-h-full w-max items-stretch gap-2.5 px-3 lg:px-4">
               {stages.map((stage, index) => (
                 <Column
                   key={stage}

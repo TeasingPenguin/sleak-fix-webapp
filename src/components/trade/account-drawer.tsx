@@ -1,8 +1,8 @@
 "use client";
 
-import { BadgeCheck, Banknote, Check, CircleUserRound, FileUp, Landmark, Pencil, ReceiptText, ShieldAlert, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { BadgeCheck, Banknote, Check, CircleUserRound, CreditCard, FileUp, Landmark, Pencil, ReceiptText, ShieldAlert, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import useSWR from "swr";
 import { BankForm, PasswordChangeForm, ProfileForm } from "@/components/account/forms";
@@ -233,6 +233,74 @@ function Invoices({ view, base, refresh }: { view: TradeAccountView; base: strin
 /* ----------------------------------- bank ----------------------------------- */
 
 function Bank({ view, base, onSaved }: { view: TradeAccountView; base: string; onSaved: (next: TradeAccountView) => void }) {
+  return (
+    <div className="space-y-4">
+      {view.stripe.available && <StripeLink view={view} base={base} onSaved={onSaved} />}
+      <BankDetails view={view} base={base} onSaved={onSaved} />
+    </div>
+  );
+}
+
+/**
+ * Getting paid through Stripe (payouts.ts; Jordan, 11 December 2026). They link an account of their own on
+ * Stripe's page, which asks for their bank details and checks their ID there: none of it comes here. Coming
+ * back (`?stripe=1`) only opens this tab; whether it's linked is asked of Stripe (`check`), never taken from the address.
+ * Nothing here mentions the customer's payment: they are paid within 14 days whatever the customer does.
+ */
+function StripeLink({ view, base, onSaved }: { view: TradeAccountView; base: string; onSaved: (next: TradeAccountView) => void }) {
+  const { pending, run } = useAction(() => undefined);
+  const state = view.stripe.state;
+  const asked = useRef(false);
+  // Back from Stripe, or simply looking while it's unfinished: ask Stripe once where it has got to.
+  useEffect(() => {
+    if (state !== "started" || asked.current) return;
+    asked.current = true;
+    void api<TradeAccountView>(`${base}/account/stripe`, { method: "POST", body: { action: "check" } })
+      .then(onSaved)
+      .catch(() => undefined);
+  }, [state, base, onSaved]);
+  const start = () =>
+    run("stripe", async () => {
+      const { url } = await api<{ url: string }>(`${base}/account/stripe`, { method: "POST", body: { action: "start" } });
+      window.location.assign(url);
+    });
+
+  return (
+    <div className="rounded-2xl bg-white p-4 ring-1 ring-inset ring-zinc-200" data-testid="stripe-link" data-state={state}>
+      <div className="flex items-start justify-between gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-700">
+          <CreditCard className="size-5" />
+        </span>
+        {state === "ready" ? (
+          <Badge tone="green">
+            <Check className="size-3" />
+            Linked
+          </Badge>
+        ) : state === "started" ? (
+          <Badge tone="amber">Not finished</Badge>
+        ) : null}
+      </div>
+      <p className="mt-3 text-[15px] font-semibold text-zinc-900">{state === "ready" ? "Paid through Stripe" : "Get paid through Stripe"}</p>
+      <p className="mt-1 text-[13px] leading-relaxed text-zinc-600">
+        {state === "ready"
+          ? `${BRAND.company} can pay you straight into your Stripe account. You're still paid within 14 days of finishing the work, and usually sooner.`
+          : state === "started"
+            ? "Stripe still needs something from you before we can pay you this way. Carry on where you left off."
+            : `Link your bank through Stripe once and ${BRAND.company} can pay you straight into it when a job is done. Stripe asks for your bank details and checks your ID on its own page. We never see them.`}
+      </p>
+      {state !== "ready" &&
+        (view.viewer === "admin" ? (
+          <p className="mt-3 text-[12.5px] leading-relaxed text-zinc-500">Only they can link it, from their own account: Stripe asks for their bank details and ID.</p>
+        ) : (
+          <Button variant="primary" size="sm" className="mt-3 h-9" loading={pending === "stripe"} onClick={() => void start()} data-testid="stripe-link-start">
+            {state === "started" ? "Carry on with Stripe" : "Link Stripe"}
+          </Button>
+        ))}
+    </div>
+  );
+}
+
+function BankDetails({ view, base, onSaved }: { view: TradeAccountView; base: string; onSaved: (next: TradeAccountView) => void }) {
   const [editing, setEditing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const { pending, run } = useAction(() => undefined);

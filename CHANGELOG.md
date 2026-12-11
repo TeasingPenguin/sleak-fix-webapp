@@ -29,6 +29,21 @@ each feature in full; `AGENTS.md` holds the rules the code keeps.
   press **Internal job** in its window) and no tradesman's invoice is raised or can be paid,
   even with yourself down as the tradesman, so nobody is paid twice. The customer is still
   asked to pay. Paid and Internal are never both; dragging back to Completed undoes it.
+- **Pay tradesmen through Stripe, by itself.** A tradesman links their own Stripe account
+  once, from **Bank** in their account (Stripe asks for their bank details and ID on its own
+  page). After that, a finished job's invoice is paid by a Stripe transfer **two days after
+  the customer's money has cleared** (card: when Stripe says it's available; bank transfer:
+  once you've recorded it), with their before and after photos in. Nothing goes if the
+  customer hasn't paid in full. The job's window has a **Stripe payout** box under the
+  invoice: **Stop**, **Resume**, **Pay by Stripe now** (whatever the customer has done),
+  **Try again now** after a failure, and **It's been reversed**. The board card says when it
+  goes. Paying by bank transfer with a note works as before, and calls off any payout
+  waiting. Failures are shown and never retried by themselves; a payout is sent once
+  however it is asked for. Internal jobs and invoices raised before today are never paid
+  automatically.
+
+- **Every column from Awarded to Internal adds up its jobs** in grey at the top, £0 included:
+  what the tradesman is paid where somebody is on the job, otherwise what you charge.
 
 ### Fixed
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { request as playwrightRequest, type APIRequestContext, type Browser } from "@playwright/test";
 import sharp from "sharp";
-import { addPrice, createJob, createTradeAccount, createTradesman, emailedCode, enterPin, expect, ghlAsked, mapReady, openPinGate, PASSWORD, SEED_MEDIA, test, textedCode, textsTo, tickTerms, typeCode, visitor, waitingSignup } from "./support/fixtures";
+import { addPrice, boardCard, createJob, createTradeAccount, createTradesman, emailedCode, enterPin, expect, ghlAsked, mapReady, moveJob, openBoard, openPinGate, PASSWORD, SEED_MEDIA, STUB, test, textedCode, textsTo, tickTerms, typeCode, visitor, waitingSignup } from "./support/fixtures";
 
 /** The biggest step between two pixels side by side: large in a sharp photo, small in one with no edges left to make anything out by. */
 async function steepest(bytes: Buffer): Promise<number> {
@@ -72,6 +72,8 @@ test("a tradesman finds their own Google listing and company, pastes their Faceb
   expect((await context.request.get(`/api/t/${trade.urlKey}/profile`)).status()).toBe(403);
   expect((await context.request.get(`/api/t/${trade.urlKey}/profile/find?kind=google&q=Proof`)).status()).toBe(403);
   expect((await context.request.post(`/api/t/${trade.urlKey}/profile/biometric`, { data: { action: "start" } })).status()).toBe(403);
+  // Nor linking Stripe to be paid through it (payouts.ts).
+  expect((await context.request.post(`/api/t/${trade.urlKey}/account/stripe`, { data: { action: "start" } })).status()).toBe(403);
 
   await createTradeAccount(page, admin, "polly@proof.example", "07700 900310");
   const drawer = page.getByTestId("account-drawer");
@@ -292,6 +294,42 @@ test("a tradesman finds their own Google listing and company, pastes their Faceb
   // The admin sees it on the card, and can take it away but never give it.
   await expect(card.getByTestId("bio-status")).toHaveAttribute("data-value", "yes", { timeout: 20_000 });
   expect((await admin.post(`/api/t/${trade.urlKey}/profile/biometric`, { data: { action: "start" } })).status()).toBe(403);
+
+  // Getting paid through Stripe (payouts.ts): they link their own account on Stripe's page (its stand-in), and only
+  // Stripe's answer says it's done. The admin can't do it for them: Stripe asks for their own bank details and ID.
+  await drawer.getByTestId("account-tab-bank").click();
+  await expect(drawer.getByTestId("stripe-link")).toHaveAttribute("data-state", "none");
+  expect((await admin.post(`/api/t/${trade.urlKey}/account/stripe`, { data: { action: "start" } })).status()).toBe(403);
+  await drawer.getByTestId("stripe-link-start").click();
+  await page.getByTestId("stub-connect-finish").click();
+  await expect(page).toHaveURL(new RegExp(`/t/${trade.urlKey}$`));
+  await expect(page.getByTestId("account-drawer").getByTestId("stripe-link")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
+  type Outbox = { accounts: { id: string; metadata: { tradesman: string }; sent: Record<string, string> }[]; transfers: { amount: number; destination: string; transfer_group: string }[] };
+  const outbox = async () => (await (await fetch(`${STUB}/stripe-outbox`)).json()) as Outbox;
+  const account = (await outbox()).accounts.find((acct) => acct.metadata.tradesman === trade.id);
+  // Stripe is told our id for them, and nothing about who they are.
+  expect(account?.sent).toEqual({ type: "express", country: "GB", "capabilities[transfers][requested]": "true", "metadata[tradesman]": trade.id });
+
+  // A finished job of theirs: nothing is paid by itself until their photos are in and the customer's money has cleared,
+  // and the admin can pay them by Stripe there and then.
+  const paidJob = await createJob(admin, "Profile: paid through Stripe");
+  const quoteId = await addPrice(admin, paidJob.id, trade.id, 12000);
+  await moveJob(admin, paidJob.id, "awarded", { quoteId });
+  await moveJob(admin, paidJob.id, "completed");
+  const feed = (await (await admin.get("/api/admin/feed")).json()) as { jobs: { id: string; payout: { state: string; linked: string; reason: string | null } | null }[] };
+  expect(feed.jobs.find((j) => j.id === paidJob.id)?.payout).toMatchObject({ state: "waiting", linked: "ready", reason: "Waiting for their before and after photos." });
+  await a.reload();
+  await openBoard(a);
+  await boardCard(a, paidJob.id).click();
+  const payout = a.getByTestId("job-detail").getByTestId("payout");
+  await expect(payout).toHaveAttribute("data-state", "waiting");
+  await payout.getByTestId("payout-now").click();
+  await a.getByTestId("payout-without-photos").check();
+  await a.getByRole("button", { name: "Pay now" }).click();
+  await expect(payout).toHaveAttribute("data-state", "sent", { timeout: 15_000 });
+  await expect(payout.getByTestId("payout-line")).toContainText("Sent by Stripe: £120");
+  await expect(a.getByTestId("job-detail").getByTestId("invoice")).toHaveAttribute("data-status", "paid");
+  expect((await outbox()).transfers.filter((t) => t.transfer_group === paidJob.ref)).toEqual([expect.objectContaining({ amount: 12000, destination: account?.id })]);
   await context.close();
 });
 

@@ -48,6 +48,7 @@ import { invoiceDTO, invoicesByJob, invoicesForTradesman, invoiceSums } from "./
 import { getJob, listJobs, mediaByJob, pendingMedia } from "./jobs";
 import { linkStatus } from "./links";
 import { adminBill, canPayEarly, customerBill, paymentsByJob, paymentsForJob } from "./payments";
+import { payoutsByInvoice, payoutsFrom, payoutView, stripeLinkView } from "./payouts";
 import { checksFor, linksFor, setupOf, trustOf, waitingForSetup } from "./proofs";
 import { idCheckView } from "./idchecks";
 import { costOf, customerPriceOf, quotesByJob } from "./quotes";
@@ -184,7 +185,12 @@ export function adminFeed(db: Db, now: number): AdminFeed {
   const today = ukDay(now);
 
   const tradesmen = new Map<string, TradesmanRef>();
+  // The whole rows too, for the payout's plan (their Stripe link): never sent, only read here.
+  const tradeRows = new Map<string, TradesmanRow>();
+  const payouts = payoutsByInvoice(db);
+  const startedPayouts = payoutsFrom(db);
   for (const row of db.prepare("SELECT * FROM tradesmen").all() as TradesmanRow[]) {
+    tradeRows.set(row.id, row);
     tradesmen.set(row.id, { id: row.id, name: row.name, businessName: row.business_name, phone: row.phone, trades: parseTrades(row.trades) });
   }
   const tokens = new Map<string, string>();
@@ -248,6 +254,18 @@ export function adminFeed(db: Db, now: number): AdminFeed {
         statusChangedAt: job.status_changed_at ?? job.updated_at,
         archivedFrom: job.archived_from,
         internal: job.internal_at != null,
+        payout: invoice
+          ? payoutView({
+              job,
+              invoice,
+              tradesman: tradeRows.get(invoice.tradesman_id),
+              payments: payments.get(job.id) ?? [],
+              photos: photoCounts.get(`${job.id}:${invoice.tradesman_id}`) ?? { before: 0, after: 0 },
+              payoutsFrom: startedPayouts,
+              now,
+              payout: payouts.get(invoice.id),
+            })
+          : null,
         payingAs: isPayingAs(job.paying_as) ? job.paying_as : null,
         agreements: agreements.get(job.id) ?? [],
         customerToConfirm: customerToConfirm(db, job),
@@ -462,6 +480,7 @@ export function tradeAccountView(db: Db, tradesman: TradesmanRow, viewer: "trade
     account: account ? { email: account.email, createdAt: account.created_at } : null,
     profile: profileDTO(tradesman),
     bank: bankView(tradesman, secret),
+    stripe: stripeLinkView(tradesman),
     invoices,
     ...invoiceSums(invoices),
   };
@@ -470,7 +489,7 @@ export function tradeAccountView(db: Db, tradesman: TradesmanRow, viewer: "trade
 /** The admin's view of the same, with the bank details in full so a payment can be made. */
 export function tradePaymentView(db: Db, tradesman: TradesmanRow, secret: string): TradePaymentView {
   const invoices = invoicesForTradesman(db, tradesman.id);
-  return { profile: profileDTO(tradesman), bank: bankAdminView(tradesman, secret), invoices, ...invoiceSums(invoices) };
+  return { profile: profileDTO(tradesman), bank: bankAdminView(tradesman, secret), stripe: stripeLinkView(tradesman), invoices, ...invoiceSums(invoices) };
 }
 
 /* --------------------------------- customer --------------------------------- */

@@ -59,6 +59,7 @@ const settings = {
   STRIPE_API_URL: `${STRIPE_STUB}/stripe`,
   STRIPE_CHECKOUT_ORIGIN: STRIPE_STUB,
   STRIPE_VERIFY_ORIGIN: STRIPE_STUB,
+  STRIPE_CONNECT_ORIGIN: STRIPE_STUB,
   // What the live site sets too: the one address a payment is ever sent back to, whatever a request claims.
   PUBLIC_URL: `http://127.0.0.1:${PORT}`,
   OUTREACH_AGENT_KEY: "attack-agent-key-0123456789-0123456789",

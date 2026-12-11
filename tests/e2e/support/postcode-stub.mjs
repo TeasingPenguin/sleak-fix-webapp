@@ -7,7 +7,8 @@
 //   Google Places     finds two made-up listings, and says where each one is
 //   Companies House   finds two made-up companies, one of them dissolved
 //   Cloudflare R2     keeps files, checks they arrived whole, and won't replace or delete a backup
-//   Stripe            sets up a checkout, shows a page with a Pay and a Back link, and says what became of it
+//   Stripe            sets up a checkout, shows a page with a Pay and a Back link, and says what became of it;
+//                     makes Connect accounts (a page with a Finish link) and sends transfers to them
 //
 // Email has no service of its own on purpose. The only thing that can send one is the GoHighLevel
 // stand-in, and it only sends to the two people it has as contacts. Everybody else's emailed code
@@ -127,6 +128,9 @@ const checkouts = new Map();
 const stripeAsked = [];
 /** Every biometric ID check the app has started, by id. */
 const verifications = new Map();
+/** Stripe Connect (payouts.ts): every tradesman's account the app has made, by id, and every transfer it has sent. */
+const accounts = new Map();
+const transfers = [];
 const here = `http://127.0.0.1:${Number(process.env.PORT ?? 3311)}`;
 const plain = (text) => String(text ?? "").replace(/[<>&"]/g, "");
 
@@ -213,7 +217,65 @@ createServer(async (req, res) => {
   }
 
   /* Stripe */
-  if (pathname === "/stripe-outbox") return send(res, 200, { checkouts: [...checkouts.values()], verifications: [...verifications.values()], asked: stripeAsked });
+  if (pathname === "/stripe-outbox") return send(res, 200, { checkouts: [...checkouts.values()], verifications: [...verifications.values()], accounts: [...accounts.values()], transfers, asked: stripeAsked });
+  // The stand-in for Stripe's page where a tradesman links their account: one link that finishes it.
+  const linking = /^\/stripe-connect\/(acct_e2e\d+)(\/finish)?$/.exec(pathname);
+  if (linking) {
+    const account = accounts.get(linking[1]);
+    if (!account) return send(res, 404, { error: "No such account" });
+    if (linking[2]) {
+      account.capabilities.transfers = "active";
+      res.writeHead(302, { location: account.return_url });
+      return res.end();
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(`<!doctype html><title>Stand-in Stripe Connect</title><main data-testid="stub-connect"><a data-testid="stub-connect-finish" href="/stripe-connect/${account.id}/finish">Finish</a></main>`);
+  }
+  if (/^\/stripe\/v1\/(accounts|account_links|transfers|payment_intents)/.test(pathname)) {
+    const body = req.method === "GET" ? "" : await read(req);
+    stripeAsked.push({ method: req.method, path: pathname.slice(7) + url.search, body, idempotency: req.headers["idempotency-key"] ?? null });
+    if (req.headers.authorization !== `Bearer ${STRIPE_KEY}`) return send(res, 401, { error: { message: "Invalid API Key provided" } });
+    const form = new URLSearchParams(body);
+    if (req.method === "POST" && pathname === "/stripe/v1/accounts") {
+      // The same idempotency key gets the same account, as Stripe's would.
+      const again = [...accounts.values()].find((a) => a.idempotency === req.headers["idempotency-key"]);
+      if (again) return send(res, 200, again);
+      const id = `acct_e2e${String(accounts.size + 1).padStart(6, "0")}`;
+      const account = { id, object: "account", type: form.get("type"), country: form.get("country"), metadata: { tradesman: form.get("metadata[tradesman]") }, capabilities: { transfers: "inactive" }, idempotency: req.headers["idempotency-key"] ?? null, return_url: null, sent: Object.fromEntries(form) };
+      accounts.set(id, account);
+      return send(res, 200, account);
+    }
+    if (req.method === "POST" && pathname === "/stripe/v1/account_links") {
+      const account = accounts.get(form.get("account"));
+      if (!account) return send(res, 400, { error: { code: "resource_missing", message: "No such account" } });
+      account.return_url = form.get("return_url");
+      return send(res, 200, { object: "account_link", url: `${here}/stripe-connect/${account.id}` });
+    }
+    if (req.method === "GET" && pathname.startsWith("/stripe/v1/accounts/")) {
+      const account = accounts.get(pathname.split("/")[4]);
+      return account ? send(res, 200, account) : send(res, 404, { error: { message: "No such account" } });
+    }
+    if (req.method === "POST" && pathname === "/stripe/v1/transfers") {
+      const again = transfers.find((t) => t.idempotency === req.headers["idempotency-key"]);
+      if (again) return send(res, 200, again);
+      const account = accounts.get(form.get("destination"));
+      if (!account || account.capabilities.transfers !== "active") return send(res, 400, { error: { code: "account_invalid", message: "That account can't take transfers" } });
+      const transfer = { id: `tr_e2e${String(transfers.length + 1).padStart(6, "0")}`, object: "transfer", amount: Number(form.get("amount")), currency: form.get("currency"), destination: account.id, transfer_group: form.get("transfer_group"), reversed: false, metadata: { payout: form.get("metadata[payout]"), invoice: form.get("metadata[invoice]") }, idempotency: req.headers["idempotency-key"] ?? null };
+      transfers.push(transfer);
+      return send(res, 200, transfer);
+    }
+    if (req.method === "GET" && pathname === "/stripe/v1/transfers") return send(res, 200, { object: "list", data: transfers.filter((t) => t.transfer_group === url.searchParams.get("transfer_group")) });
+    if (req.method === "GET" && pathname.startsWith("/stripe/v1/transfers/")) {
+      const transfer = transfers.find((t) => t.id === pathname.split("/")[4]);
+      return transfer ? send(res, 200, transfer) : send(res, 404, { error: { message: "No such transfer" } });
+    }
+    if (req.method === "GET" && pathname.startsWith("/stripe/v1/payment_intents/")) {
+      // A card payment's money is available an hour after the stand-in is asked: soon, but not straight away.
+      const id = pathname.split("/")[4];
+      return send(res, 200, { id, object: "payment_intent", latest_charge: { id: `ch_e2e${id.slice(-6)}`, balance_transaction: { available_on: Math.floor(Date.now() / 1000) + 3600 } } });
+    }
+    return send(res, 404, { error: { message: "The stand-in doesn't know this" } });
+  }
   // The stand-in for Stripe's ID check page: one link that passes, one that fails on the selfie.
   const verifying = /^\/stripe-verify\/(vs_test_e2e\d+)(\/pass|\/fail)?$/.exec(pathname);
   if (verifying) {

@@ -29,13 +29,16 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
   const me = feed?.me ?? initialFeed.me;
   const [account, setAccount] = useState<AccountTab | null>(null);
   // Back from Stripe's ID check: open their profile, where the result shows (read from Stripe, never from this address).
+  // Back from linking Stripe (payouts.ts): open Bank, which asks Stripe where it has got to.
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get("bio") !== "1") return;
+    const back = url.searchParams.get("bio") === "1" ? "profile" : url.searchParams.get("stripe") === "1" ? "bank" : null;
+    if (!back) return;
     url.searchParams.delete("bio");
+    url.searchParams.delete("stripe");
     window.history.replaceState(null, "", url.pathname + url.search);
     // Not cleared on unmount: React runs this twice in development, and the second run finds the address already tidied.
-    setTimeout(() => setAccount("profile"), 0);
+    setTimeout(() => setAccount(back), 0);
   }, []);
   const [editingTrades, setEditingTrades] = useState(false);
   const signedIn = me.access === "account";

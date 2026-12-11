@@ -639,6 +639,8 @@ export type AdminJob = JobCommon & {
   archivedFrom: string | null;
   /** Done by the business itself: the Internal column, with no tradesman to pay (Jordan, 11 December 2026). */
   internal: boolean;
+  /** Paying the tradesman through Stripe Connect (payouts.ts; Jordan, 11 December 2026). Null when there's no invoice. Admin only. */
+  payout: PayoutDTO | null;
   /** How the customer said they are paying, once they have. */
   payingAs: PayingAs | null;
   /** Everything either side has ticked on this job, oldest first. */
@@ -859,15 +861,45 @@ export type TradeAccountView = {
   account: { email: string; createdAt: number } | null;
   profile: TradeProfileDTO;
   bank: BankView | null;
+  /** Whether they have linked Stripe to be paid through it. */
+  stripe: StripeLinkView;
   invoices: InvoiceDTO[];
   duePence: number;
   paidPence: number;
+};
+
+/**
+ * A tradesman's Stripe link, for getting paid through Stripe Connect. `started`: an account was made and
+ * Stripe hasn't yet said it can take transfers (they may still have details to give). No account id.
+ */
+export type StripeLinkView = { available: boolean; state: "none" | "started" | "ready" };
+
+/**
+ * A job's payout to its tradesman, as the admin sees it.
+ * - `waiting`: nothing scheduled yet, and `reason` says what it is waiting for.
+ * - `scheduled`: goes by itself at `dueAt` unless stopped. `stopped`: held by the admin.
+ * - `sending`, `sent` (with `transferId`), `failed` (with `error`; `unclear` when it isn't known whether it went).
+ * - `paid`: the invoice was paid another way. `reversed`: a sent payout the admin reversed in Stripe.
+ */
+export type PayoutDTO = {
+  state: "waiting" | "scheduled" | "stopped" | "sending" | "sent" | "failed" | "paid" | "reversed";
+  reason: string | null;
+  dueAt: number | null;
+  amountPence: number | null;
+  transferId: string | null;
+  error: string | null;
+  unclear: boolean;
+  /** Where the tradesman's Stripe link has got to. */
+  linked: StripeLinkView["state"];
+  /** Whether Stripe is connected at all. */
+  available: boolean;
 };
 
 /** What the admin sees when they open a tradesman's payment details. */
 export type TradePaymentView = {
   profile: TradeProfileDTO;
   bank: BankAdminView | null;
+  stripe: StripeLinkView;
   invoices: InvoiceDTO[];
   duePence: number;
   paidPence: number;

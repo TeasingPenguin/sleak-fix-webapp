@@ -460,7 +460,23 @@ accounts it is connected to. It is never in the repository.
   refuses one, whoever is down on the job, so it can never be paid twice. Paid and Internal are never
   both (`checkMove`). Moving it anywhere but the archive takes the mark off. The customer is still
   asked to pay. **Any automatic payout to tradesmen added later must pay only through an invoice, and
-  must skip internal jobs.**
+  must skip internal jobs.** (Stripe payouts, below, do both.)
+- **Tradesmen are paid through Stripe Connect only by `payouts.ts`** (Jordan, 11 December 2026). A
+  tradesman links an Express account of their own (`startStripeLink`, `requireTradeAccount`, never by
+  the admin, and Stripe is told our id only); only `checkStripeLink` reading `capabilities.transfers`
+  as `active` makes them payable. A payout pays one invoice, through `payInvoice`, and schedules
+  itself only when the job is completed, real and not internal, the invoice is due and was raised
+  since `payouts_from`, their photos are in, and the customer has paid the whole charge **and it has
+  cleared** (`cleared_at`: Stripe's `available_on`, or the day a transfer was recorded); it is due
+  `PAYOUT_DELAY_DAYS` (2) after that and never sooner than 2 days after it was scheduled. Nothing
+  goes if the customer hasn't paid, except when the admin presses **Pay by Stripe now**. It is
+  claimed (`scheduled` → `sending`) before Stripe is asked, sent with an idempotency key, looked for
+  in Stripe before a try that wasn't clearly answered is repeated, and never retried by itself after
+  a failure. While one is `sending`, nothing pays, changes, drops or moves its invoice
+  (`assertNotSending`); paying by hand cancels a waiting one; a sent one is undone only after Stripe
+  says it was reversed (`markReversed`). The timer is `payouts-timer.ts`, in the built app only. A
+  tradesman's wording doesn't change: paid within 14 days whatever the customer does. Tests:
+  `tests/unit/payouts.test.ts`.
 - **A job's stage is worked out, never stored.** `src/lib/stages.ts` has the stages and
   the rules for moving between them (`checkMove`), shared by the board and the server.
   `moveJob` in `src/server/pipeline.ts` is the one place a job's status, its prices and

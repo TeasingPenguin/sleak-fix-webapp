@@ -724,6 +724,48 @@ const MIGRATIONS: string[] = [
   /* An internal job (Jordan, 11 December 2026): one the business did itself, so there is no tradesman to pay. Set by dragging a finished job to the Internal column; while it is set, no invoice is raised for the job and none can be paid, so nobody is paid twice. */ `
   ALTER TABLE jobs ADD COLUMN internal_at INTEGER;
   `,
+  /*
+   * Paying tradesmen through Stripe Connect (Jordan, 11 December 2026). See payouts.ts.
+   * - A tradesman links an Express account of their own: its id, when Stripe last said it can take transfers, and when it was last asked.
+   * - A customer's payment learns when its money cleared: a card payment from Stripe's balance transaction
+   *   (`available_on`), with the charge it came from; one the admin wrote down cleared the day they say it was paid.
+   * - Each payout is a row of its own, tied to the invoice it pays, so it can be scheduled, stopped, sent once and
+   *   shown. Only one that hasn't been called off or reversed can exist for an invoice at a time.
+   * - `payouts_from`: automatic payouts are only planned for invoices raised from now, so an older invoice that was
+   *   paid off the app without being marked is never paid a second time. Older ones can still be paid by hand.
+   */ `
+  ALTER TABLE tradesmen ADD COLUMN stripe_account_id TEXT;
+  ALTER TABLE tradesmen ADD COLUMN stripe_ready_at INTEGER;
+  ALTER TABLE tradesmen ADD COLUMN stripe_checked_at INTEGER;
+  ALTER TABLE customer_payments ADD COLUMN cleared_at INTEGER;
+  ALTER TABLE customer_payments ADD COLUMN charge_ref TEXT NOT NULL DEFAULT '';
+  UPDATE customer_payments SET cleared_at = paid_at WHERE method = 'manual' AND status = 'paid';
+  CREATE TABLE trade_payouts (
+    id             TEXT PRIMARY KEY,
+    invoice_id     TEXT REFERENCES invoices(id) ON DELETE SET NULL,
+    invoice_number TEXT NOT NULL DEFAULT '',
+    job_id         TEXT,
+    job_ref        TEXT NOT NULL DEFAULT '',
+    tradesman_id   TEXT NOT NULL,
+    amount_pence   INTEGER NOT NULL,
+    due_at         INTEGER NOT NULL,
+    -- scheduled, stopped, sending, sent, failed, cancelled or reversed.
+    status         TEXT NOT NULL,
+    by_admin       INTEGER NOT NULL DEFAULT 0,
+    without_photos INTEGER NOT NULL DEFAULT 0,
+    -- Each try that Stripe answered clearly gets a new idempotency key; one it didn't is looked for before trying again.
+    attempts       INTEGER NOT NULL DEFAULT 0,
+    unclear        INTEGER NOT NULL DEFAULT 0,
+    transfer_id    TEXT,
+    error          TEXT,
+    created_at     INTEGER NOT NULL,
+    updated_at     INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX trade_payouts_one_live ON trade_payouts(invoice_id) WHERE status NOT IN ('cancelled', 'reversed');
+  CREATE INDEX trade_payouts_job ON trade_payouts(job_id, created_at);
+  INSERT INTO meta (key, value) VALUES ('payouts_from', CAST(CAST(strftime('%s', 'now') AS INTEGER) * 1000 AS TEXT))
+    ON CONFLICT(key) DO NOTHING;
+  `,
 ];
 
 export type BioCheckRow = {
@@ -924,7 +966,31 @@ export type CustomerPaymentRow = {
   payment_ref: string;
   paid_at: number | null;
   checked_at: number | null;
+  /** When the money is (or will be) available: Stripe's `available_on` for a card payment, the day paid for one written down. */
+  cleared_at: number | null;
+  /** The card charge the money came from (`ch_…`/`py_…`), so a payout can be tied to it. */
+  charge_ref: string;
   is_demo: number;
+  created_at: number;
+  updated_at: number;
+};
+
+export type TradePayoutRow = {
+  id: string;
+  invoice_id: string | null;
+  invoice_number: string;
+  job_id: string | null;
+  job_ref: string;
+  tradesman_id: string;
+  amount_pence: number;
+  due_at: number;
+  status: "scheduled" | "stopped" | "sending" | "sent" | "failed" | "cancelled" | "reversed";
+  by_admin: number;
+  without_photos: number;
+  attempts: number;
+  unclear: number;
+  transfer_id: string | null;
+  error: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -1014,6 +1080,11 @@ export type TradesmanRow = {
   margin_percent: number | null;
   /** When Stripe confirmed their ID matched a live selfie; null if it hasn't. */
   bio_verified_at: number | null;
+  /** Their Stripe Connect account, once they have started linking one (payouts.ts). */
+  stripe_account_id: string | null;
+  /** When Stripe last said that account can be sent transfers. Null until then, or once it says it can't. */
+  stripe_ready_at: number | null;
+  stripe_checked_at: number | null;
 };
 
 export type IdCheckRow = {

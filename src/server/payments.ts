@@ -273,9 +273,10 @@ export function recordPayment(db: Db, jobId: string, input: { amountPence: numbe
   const id = newPaymentId();
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO customer_payments (id, job_id, job_ref, method, status, amount_pence, payment_ref, paid_at, is_demo, created_at, updated_at)
-       VALUES (?, ?, ?, 'manual', 'paid', ?, ?, ?, ?, ?, ?)`,
-    ).run(id, job.id, job.ref, input.amountPence, input.ref.slice(0, 80), input.paidAt, job.is_demo, now, now);
+      `INSERT INTO customer_payments (id, job_id, job_ref, method, status, amount_pence, payment_ref, paid_at, cleared_at, is_demo, created_at, updated_at)
+       VALUES (?, ?, ?, 'manual', 'paid', ?, ?, ?, ?, ?, ?, ?)`,
+      // Written down by the admin once it is in their bank, so it cleared the day they say it was paid (a payout to the tradesman can be planned from it).
+    ).run(id, job.id, job.ref, input.amountPence, input.ref.slice(0, 80), input.paidAt, input.paidAt, job.is_demo, now, now);
     // Nothing was being charged (a job put in for the customer and settled off the app): what they paid is the charge.
     // Never over one a customer agreed to.
     const setsCharge = job.customer_price_pence == null && job.accepted_at == null;

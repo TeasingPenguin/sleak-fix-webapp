@@ -314,6 +314,17 @@ export const tradesmanPatchSchema = tradesmanSchema
 /** A tradesman's biometric ID check: start one, or ask what became of it. */
 export const bioSchema = z.object({ action: z.enum(["start", "check"]) });
 
+/** A tradesman linking Stripe to be paid through it (payouts.ts): start or carry on on Stripe's page, or ask where it has got to. */
+export const stripeLinkSchema = z.object({ action: z.enum(["start", "check"]) });
+
+/** The admin's buttons on a job's payout to its tradesman (payouts.ts). `now` also tries a failed one again. */
+export const payoutSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("stop") }),
+  z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("now"), withoutPhotos: z.boolean().optional() }),
+  z.object({ action: z.literal("reversed") }),
+]);
+
 export const pinSchema = z.object({
   pin: z.string().regex(/^\d{4}$/, "Enter your 4-digit PIN"),
 });

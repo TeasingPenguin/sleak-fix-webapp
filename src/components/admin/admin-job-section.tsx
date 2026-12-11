@@ -13,6 +13,7 @@ import { QuoteTerms } from "@/components/job/quote-summary";
 import { CONTACT_METHODS, CUSTOMER_TYPES, isWonStatus, VAT_MODES } from "@/lib/categories";
 import { ScopeLists } from "@/components/job/scope";
 import { Stars } from "@/components/job/reviews";
+import { PayoutPanel } from "./payout-panel";
 import { SentInvoice } from "./sent-invoice";
 import { api } from "@/lib/client/api";
 import { useAction } from "@/lib/client/use-action";
@@ -254,6 +255,7 @@ function MoneySection({ job, pending, run, refresh, onMove, onOpenTradesmen }: {
             )}
           </div>
           <SentInvoice invoice={invoice} />
+          {job.payout && <PayoutPanel job={job} invoice={invoice} payout={job.payout} pending={pending} run={run} />}
           {invoice.status === "due" && invoice.tradesman && !invoice.tradesman.hasBank && (
             <p className="mt-3 text-[12.5px] leading-relaxed text-amber-800">
               No bank details on file for them yet.{" "}

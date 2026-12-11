@@ -952,6 +952,9 @@ const aliceFrom = freshAddress();
     ["PUT", `/api/t/${alice.urlKey}/profile/photo`, picture(jpeg)],
     ["DELETE", `/api/t/${alice.urlKey}/profile/photo`],
     ["POST", `/api/t/${alice.urlKey}/profile/biometric`, { json: { action: "start" } }],
+    // Linking Stripe to be paid through it (payouts.ts) is money, so it is behind the account too.
+    ["POST", `/api/t/${alice.urlKey}/account/stripe`, { json: { action: "start" } }],
+    ["POST", `/api/t/${alice.urlKey}/account/stripe`, { json: { action: "check" } }],
   ]) {
     const res = await asAlice(method, url, extra ?? {});
     if (res.status !== 403) pinOnly.push(`${method} ${url} -> ${res.status}`);
@@ -975,6 +978,9 @@ const aliceFrom = freshAddress();
     ["DELETE", `/api/t/${bob.urlKey}/profile/photo`],
     ["PATCH", `/api/t/${bob.urlKey}/profile/links/facebook`, { rating: 5, reviewCount: 999, seen: 0 }],
     ["POST", `/api/t/${bob.urlKey}/profile/biometric`, { action: "start" }],
+    ["POST", `/api/t/${bob.urlKey}/account/stripe`, { action: "start" }],
+    ["POST", "/api/admin/jobs/anything/payout", { action: "now", withoutPhotos: true }],
+    ["POST", "/api/admin/jobs/anything/payout", { action: "resume" }],
     ["GET", `/api/admin/tradesmen/${olga.id}/photo`],
     ["POST", `/api/admin/tradesmen/${olga.id}/profile`, { action: "bio-clear" }],
     ["POST", `/api/admin/tradesmen/${olga.id}/profile`, { action: "id", verified: true }],
@@ -998,6 +1004,17 @@ const aliceFrom = freshAddress();
     const checked = await asOlga("POST", `/api/t/${olga.urlKey}/profile/biometric`, { json: { action: "check", status: "verified" } });
     const state = (await checked.json().catch(() => ({}))).bio?.state;
     record("profiles", "a biometric check started and 'come back from' without Stripe passing it gives no purple tick", started.status === 200 && startedUrl.startsWith(STRIPE) && back.status === 200 && state === "started", `start ${started.status}, back ${back.status}, state ${state}`);
+  }
+
+  // 13b3. Being payable through Stripe (payouts.ts) comes only from Stripe's answer too: starting the link, coming back and
+  // saying it's done give nothing until Stripe says the account can take transfers.
+  {
+    const started = await asOlga("POST", `/api/t/${olga.urlKey}/account/stripe`, { json: { action: "start", ready: true, state: "ready", account: "acct_attacker000001" } });
+    const startedUrl = started.status === 200 ? ((await started.json().catch(() => ({}))).url ?? "") : "";
+    const back = await asOlga("GET", `/t/${olga.urlKey}?stripe=1&ready=1`);
+    const checked = await asOlga("POST", `/api/t/${olga.urlKey}/account/stripe`, { json: { action: "check", state: "ready" } });
+    const state = (await checked.json().catch(() => ({}))).stripe?.state;
+    record("profiles", "linking Stripe and 'coming back' without Stripe saying the account is ready doesn't make a tradesman payable", started.status === 200 && startedUrl.startsWith(STRIPE) && back.status === 200 && state === "started", `start ${started.status}, back ${back.status}, state ${state}`);
   }
 
   // 13c. What she adds herself, with figures slipped in beside it.

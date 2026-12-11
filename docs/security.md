@@ -149,6 +149,15 @@ uploads, a route's access check or [`views.ts`](../src/server/views.ts).
   given only when the app reads it back from Stripe as verified. Arriving back at the app
   marks nothing. Stripe is told the tradesman's id and nothing else; the photos stay with
   Stripe. Starting checks is limited per tradesman and per day, counted before Stripe is asked.
+- **Money goes to a tradesman through Stripe only by the rules, and once.** Linking Stripe is
+  started from the tradesman's own account (never a PIN alone, never the admin), on Stripe's
+  own pages (an address anywhere else is refused); they are payable only once the app reads
+  their account back from Stripe as able to take transfers. A payout is claimed before Stripe
+  is asked, carries an idempotency key, is looked for in Stripe before an unanswered try is
+  repeated, and is never retried by itself after a failure. Nothing goes automatically until
+  the customer's money has cleared, and then two days later, so the admin can stop it. While
+  one is being sent, its invoice can't be paid by hand, changed or moved. The admin's buttons
+  for it are behind the admin session like everything else (`payouts.ts`).
 - **The search boxes can't run up a bill.** Each tradesman gets a dozen searches in ten
   minutes and forty in a day, and no more than 500 lookups go to any one service in a day
   whoever is asking. Anything that costs money per request is counted before the

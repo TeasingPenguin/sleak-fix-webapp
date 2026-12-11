@@ -93,9 +93,14 @@ export function ensureInvoice(db: Db, job: JobRow, now: number, actor: Actor = "
   return invoice;
 }
 
-/** Takes back the unpaid invoice on a job that is no longer finished. A paid one is a record of money sent, so it stays. */
+/**
+ * Takes back the unpaid invoice on a job that is no longer finished. A paid one is a record of money sent, so it stays,
+ * and so does one a Stripe payout is being sent for this moment (payouts.ts): it is about to be paid.
+ */
 export function dropUnpaidInvoice(db: Db, jobId: string): number {
-  return db.prepare("DELETE FROM invoices WHERE job_id = ? AND status = 'due'").run(jobId).changes;
+  return db
+    .prepare("DELETE FROM invoices WHERE job_id = ? AND status = 'due' AND id NOT IN (SELECT invoice_id FROM trade_payouts WHERE status = 'sending' AND invoice_id IS NOT NULL)")
+    .run(jobId).changes;
 }
 
 /**
@@ -104,9 +109,12 @@ export function dropUnpaidInvoice(db: Db, jobId: string): number {
  * so without both this is refused (`needs_photos`) unless the admin says to
  * pay anyway: the rule is theirs to waive, one job at a time.
  */
-export function payInvoice(db: Db, id: string, payment: { paidAt: number; ref: string; withoutPhotos?: boolean }, now: number): InvoiceRow {
+export function payInvoice(db: Db, id: string, payment: { paidAt: number; ref: string; withoutPhotos?: boolean; payout?: string }, now: number): InvoiceRow {
   const invoice = requireInvoice(db, id);
   if (invoice.status === "paid") throw conflict("That invoice has already been marked as paid.", "already_paid");
+  // A Stripe payout going through right now is the only thing that may mark it paid until it has finished (payouts.ts).
+  const sending = db.prepare("SELECT id FROM trade_payouts WHERE invoice_id = ? AND status = 'sending'").get(id) as { id: string } | undefined;
+  if (sending && sending.id !== payment.payout) throw conflict("A Stripe payout to them is going through right now. Try again in a minute.", "payout_sending");
   // An internal job's work was the business's own: never pay a tradesman for it, whatever invoice is about.
   const internal = db.prepare("SELECT internal_at FROM jobs WHERE id = ?").get(invoice.job_id) as { internal_at: number | null } | undefined;
   if (internal?.internal_at != null) throw conflict("This is an internal job, done by you, so there's nobody to pay. Move it back to Completed first if that was a mistake.", "internal_job");
@@ -118,6 +126,9 @@ export function payInvoice(db: Db, id: string, payment: { paidAt: number; ref: s
   const tradesman = db.prepare("SELECT name, business_name FROM tradesmen WHERE id = ?").get(invoice.tradesman_id) as Pick<TradesmanRow, "name" | "business_name">;
   db.transaction(() => {
     db.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, paid_ref = ?, updated_at = ? WHERE id = ?").run(payment.paidAt, payment.ref, now, id);
+    // Paid by hand (a bank transfer with a note): any Stripe payout still waiting is called off, so nobody is paid twice.
+    if (!payment.payout)
+      db.prepare("UPDATE trade_payouts SET status = 'cancelled', error = 'Paid by hand.', updated_at = ? WHERE invoice_id = ? AND status IN ('scheduled', 'stopped', 'failed')").run(now, id);
     logEvent(
       db,
       {
@@ -137,6 +148,9 @@ export function payInvoice(db: Db, id: string, payment: { paidAt: number; ref: s
 export function unpayInvoice(db: Db, id: string, now: number): InvoiceRow {
   const invoice = requireInvoice(db, id);
   if (invoice.status !== "paid") return invoice;
+  // Money sent through Stripe is a fact: it is undone by reversing the transfer in Stripe, then "It's been reversed" (`markReversed`).
+  const sent = db.prepare("SELECT transfer_id FROM trade_payouts WHERE invoice_id = ? AND status = 'sent'").get(id) as { transfer_id: string } | undefined;
+  if (sent) throw conflict("This was paid by a Stripe transfer. Reverse it in your Stripe dashboard, then press \"It's been reversed\" on the job.", "paid_by_stripe");
   db.transaction(() => {
     db.prepare("UPDATE invoices SET status = 'due', paid_at = NULL, paid_ref = '', updated_at = ? WHERE id = ?").run(now, id);
     logEvent(db, { type: "invoice.unpaid", actor: "admin", jobId: invoice.job_id, tradesmanId: invoice.tradesman_id, summary: `${invoice.number} put back to unpaid` }, now);
@@ -151,6 +165,7 @@ export function updateInvoice(db: Db, id: string, patch: InvoicePatch, now: numb
   const invoice = requireInvoice(db, id);
   const moneyChanged = (patch.amountPence !== undefined && patch.amountPence !== invoice.amount_pence) || (patch.vatMode !== undefined && patch.vatMode !== invoice.vat_mode);
   if (moneyChanged && invoice.status === "paid") throw conflict("This invoice has been paid, so its amount can't be changed. Put it back to unpaid first.", "already_paid");
+  if (moneyChanged && sendingFor(db, id)) throw conflict("A Stripe payout of this invoice is going through right now. Try again in a minute.", "payout_sending");
   db.prepare("UPDATE invoices SET amount_pence = ?, vat_mode = ?, note = ?, supplier_ref = ?, updated_at = ? WHERE id = ?").run(
     patch.amountPence ?? invoice.amount_pence,
     patch.vatMode ?? invoice.vat_mode,
@@ -162,8 +177,12 @@ export function updateInvoice(db: Db, id: string, patch: InvoicePatch, now: numb
   return requireInvoice(db, id);
 }
 
+/** Whether a Stripe payout of this invoice is being sent this moment (payouts.ts): nothing may change it until that has finished. */
+const sendingFor = (db: Db, invoiceId: string): boolean => db.prepare("SELECT 1 FROM trade_payouts WHERE invoice_id = ? AND status = 'sending'").get(invoiceId) !== undefined;
+
 export function deleteInvoice(db: Db, id: string, now: number): void {
   const invoice = requireInvoice(db, id);
+  if (sendingFor(db, id)) throw conflict("A Stripe payout of this invoice is going through right now. Try again in a minute.", "payout_sending");
   db.transaction(() => {
     db.prepare("DELETE FROM invoices WHERE id = ?").run(id);
     logEvent(db, { type: "invoice.deleted", actor: "admin", jobId: invoice.job_id, tradesmanId: invoice.tradesman_id, summary: `${invoice.number} was deleted` }, now);

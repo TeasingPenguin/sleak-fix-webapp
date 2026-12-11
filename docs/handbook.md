@@ -115,6 +115,8 @@ The switch beside the Admin pill shows the same jobs three ways.
   hand on a card to pick it up, then press where it goes (the easy way on a phone); or
   from the keyboard, Tab to a card, Space to pick it up, the arrow keys to choose a
   column and Space to drop it. The toast that follows has an **Undo**.
+  Each column from Awarded to Internal adds up its jobs in grey beside its name: what the
+  tradesman is paid where somebody is on the job, otherwise what you charge.
 - **Sheet**: a row for each job, with what you pay, what you charge and the margin.
   Press a heading to sort, a stage to filter, and **Export** for a spreadsheet of what
   is showing. Click a figure under **You charge** to change it where it stands.
@@ -545,7 +547,7 @@ somebody has a document with that face on it, not that the document is real. See
 | **In progress** | The tradesman has confirmed | They can do this themselves with **Book it in**. |
 | **Completed** | The work is done | Raises the tradesman's invoice, and asks the customer to pay ([Getting paid by customers](#getting-paid-by-customers)). They can do this themselves with **Mark as finished**. |
 | **Paid** | Finished and the tradesman settled | Asks for the date and reference, and marks the invoice as paid. (Whether the customer has paid you is shown in the job's window, not by a stage.) |
-| **Internal** | Finished, and done by you, so there's no tradesman to pay | Takes away the tradesman's unpaid invoice and raises none, with or without somebody down on the job (yourself, say). An invoice can't be paid while it's here, so nobody is paid twice, by hand or by any automatic payout added later. The customer is still asked to pay you as usual. Also **Internal job** in the job's window. A job whose tradesman has been paid can't go here; dragging it back to Completed makes it an ordinary job again. |
+| **Internal** | Finished, and done by you, so there's no tradesman to pay | Takes away the tradesman's unpaid invoice and raises none, with or without somebody down on the job (yourself, say). An invoice can't be paid while it's here, so nobody is paid twice, by hand or by a Stripe payout. The customer is still asked to pay you as usual. Also **Internal job** in the job's window. A job whose tradesman has been paid can't go here; dragging it back to Completed makes it an ordinary job again. |
 
 Archived jobs are kept but taken off the map and the board; **Archive** on the board
 shows them, and bringing one back puts it where it was. A paid job can only go back to
@@ -560,8 +562,44 @@ withdrawn, everyone else's is live again, and the job is back on the map.
 - An invoice (`INV-1001` and up) is raised when a job that was awarded to somebody is
   completed. It is for the agreed price, with VAT worked out from how they priced it:
   none, already included, or 20% on top.
-- **Nothing here moves money to a tradesman.** You pay from your bank as usual. **Record
-  payment** writes down the date and the reference, so you and the tradesman both have it.
+- **Two ways to pay them.** By bank transfer from your own bank, as before: **Record
+  payment** writes down the date and the reference (your note), so you and the tradesman
+  both have it. Or **through Stripe**, once they have linked it (below).
+- **Paying through Stripe** (Stripe Connect, from 11 December 2026). A tradesman with an
+  account opens **Bank** and presses **Link Stripe**. Stripe's own page asks for their bank
+  details and checks who they are; none of it comes here, and Stripe is told only our id for
+  them. Only they can do it, never you for them. Once Stripe says their account can take
+  transfers, their card says **Linked**.
+- **Automatic payouts.** For a tradesman who has linked Stripe, a finished job's invoice is
+  paid by itself **two days after the customer's money has cleared**: not when they press
+  pay, but when the money is really yours (a card payment once Stripe says it's available;
+  a bank transfer once you have recorded it, which you only do once it's in your bank). It
+  needs their before and after photos too, and the customer to have paid the whole charge.
+  It is always at least two days after it was scheduled, so you always have time to look.
+  The board card says **Payout** and the day. In the job's window, under the invoice, the
+  **Stripe payout** box says when it goes, or what it is waiting for, with:
+  - **Stop** (or **Don't pay automatically** before it is scheduled) and **Resume**;
+  - **Pay by Stripe now**, whatever the customer has done: your decision. Without their
+    photos you tick **Pay anyway**, as when paying by hand;
+  - **Try again now**, when one failed. A failure (not enough in your Stripe balance, say)
+    is shown on the card and in the box, and is **never retried by itself**;
+  - **It's been reversed**, after you reverse a transfer in Stripe's dashboard: it asks
+    Stripe, and only then puts the invoice back to unpaid. A Stripe payment can't otherwise
+    be undone here.
+- **Nobody is paid twice.** Recording a payment by hand calls off any payout still waiting.
+  An internal job raises no invoice, so nothing is ever paid for it. While a payout is going
+  through, the invoice can't be paid, changed or moved. Each transfer is sent once, with a
+  key Stripe recognises if it is asked twice, and one whose answer was lost is looked for in
+  Stripe before it is tried again. Invoices raised before 11 December 2026 are only paid by
+  hand (or by **Pay by Stripe now**), in case one was paid off the app without being marked.
+- **The money comes from your Stripe balance.** A card payment's own money is used where it
+  covers the invoice. For a job the customer paid by bank transfer, there has to be enough
+  in your Stripe balance already; if Stripe moves your balance to your bank every day, the
+  payout fails and says so, and you pay that one by bank transfer instead.
+- **What a tradesman is told doesn't change.** They are paid within 14 days of finishing,
+  whether or not the customer has paid, and are never told whether the customer has. The
+  automatic payout is only how the money usually gets there sooner: if a customer is slow
+  to pay, you still pay the tradesman within the 14 days, by hand or with **Pay by Stripe now**.
 - **No photos, no payment.** A tradesman is told when they book a job in that they aren't
   paid until they have uploaded before and after photos or videos of the work (choose
   them or drag them on; up to 12 each half, 7 of them videos of up to 700 MB), and press

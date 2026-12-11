@@ -8,6 +8,7 @@ import { logEvent } from "./events";
 import { dropUnpaidInvoice, ensureInvoice, invoiceForJob, payInvoice, unpayInvoice } from "./invoices";
 import { FORGET_WINNER, requireJob, restoreTarget, setJobStatus } from "./jobs";
 import { askWhenFinished } from "./payments";
+import { assertNotSending } from "./payouts";
 import { awardQuote, quoteFor, submitQuote } from "./quotes";
 
 /**
@@ -66,6 +67,8 @@ export function moveJob(db: Db, jobId: string, to: StageId, options: { now: numb
   const { now } = options;
   return db.transaction((): JobRow => {
     let job = requireJob(db, jobId);
+    // Nothing moves while its tradesman is being paid through Stripe this moment (payouts.ts): the invoice is about to be paid.
+    assertNotSending(db, job.id);
 
     // Out of the archive: back to where it was first, then on from there.
     if (job.status === "archived" && to !== "archived") {
@@ -158,6 +161,7 @@ const tradeName = (t: TradesmanRow) => t.business_name || t.name;
 export function assignWinner(db: Db, jobId: string, tradesman: TradesmanRow, input: QuoteInput, now: number): JobRow {
   return db.transaction((): JobRow => {
     const job = requireJob(db, jobId);
+    assertNotSending(db, jobId);
     if (!isWonStatus(job.status)) throw conflict("This is for a job that's under way or done. Add a price in the usual way.", "job_closed");
     const invoice = invoiceForJob(db, jobId);
     if (job.awarded_quote_id && invoice?.status === "paid") {
