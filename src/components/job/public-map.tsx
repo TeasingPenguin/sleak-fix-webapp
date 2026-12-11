@@ -6,7 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORIES } from "@/lib/categories";
 import { formatDay } from "@/lib/format";
 import type { PublicMapJob } from "@/lib/types";
+import { cn } from "@/lib/cn";
+import { PIN_HEIGHT, PIN_SIZE, usePress } from "../map/job-pin";
 import { MapCanvas, useMap } from "../map/map-canvas";
+import { MapMarker } from "../map/map-marker";
 import { Logo } from "../ui/logo";
 import { CategoryIcon } from "./category-icon";
 
@@ -15,7 +18,7 @@ const AREA_METRES = 1200;
 
 /** Jobs that would sit on top of each other share one pin, worked out on screen at the zoom in hand. */
 type Spot = { key: string; lat: number; lng: number; jobs: PublicMapJob[] };
-const TOUCHING_PX = 48;
+const TOUCHING_PX = 60;
 function spotsOf(jobs: PublicMapJob[], project: (lng: number, lat: number) => { x: number; y: number }): Spot[] {
   const spots: (Spot & { x: number; y: number })[] = [];
   for (const job of jobs) {
@@ -27,7 +30,40 @@ function spotsOf(jobs: PublicMapJob[], project: (lng: number, lat: number) => { 
   return spots.map(({ jobs: inSpot, lat, lng }) => ({ key: inSpot.map((j) => j.id).join(" "), lat, lng, jobs: inSpot }));
 }
 
-/** A round picture of the job (or its kind of work) on the map, with a count where several share it. */
+/** The same square photo tile with a pointer underneath as the main map's pins, with a count where several share it. */
+function SpotPin({ spot, selected, onPress }: { spot: Spot; selected: boolean; onPress: () => void }) {
+  const press = usePress(onPress);
+  const first = spot.jobs[0];
+  const thumb = spot.jobs.flatMap((j) => j.media).find((m) => m.thumbUrl)?.thumbUrl;
+  return (
+    <button
+      type="button"
+      data-testid="public-pin"
+      data-jobs={spot.jobs.map((j) => j.id).join(" ")}
+      aria-label={spot.jobs.length === 1 ? `${first.title}, ${first.town}` : `${spot.jobs.length} jobs near ${first.town}`}
+      {...press}
+      className={cn("relative block cursor-pointer outline-none transition-transform duration-200 hover:-translate-y-[3px] hover:scale-[1.08]", selected && "-translate-y-[3px] scale-[1.14]")}
+      style={{ width: PIN_SIZE, height: PIN_HEIGHT, transformOrigin: "50% 100%" }}
+    >
+      <span className={cn("absolute bottom-[3px] left-1/2 size-[15px] -translate-x-1/2 rotate-45 rounded-[4px] shadow-pin", selected ? "bg-brand-500" : "bg-white")} />
+      <span className={cn("absolute left-0 top-0 grid place-items-center overflow-hidden rounded-[19px] border-[3px] bg-zinc-100 shadow-pin", selected ? "border-brand-500" : "border-white")} style={{ width: PIN_SIZE, height: PIN_SIZE }}>
+        {thumb ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={thumb} alt="" className="size-full rounded-[15px] object-cover" />
+        ) : (
+          <CategoryIcon category={first.category} className="size-6 text-zinc-500" />
+        )}
+      </span>
+      {spot.jobs.length > 1 && (
+        <span className="absolute -right-1.5 -top-1.5 z-10 grid h-[22px] min-w-[22px] place-items-center rounded-full bg-zinc-900 px-1 text-[11.5px] font-semibold tabular-nums leading-none text-white shadow-sm ring-2 ring-white" aria-hidden="true">
+          {spot.jobs.length}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Each spot on the map as a pin, regrouped as the zoom changes. */
 function Pins({ jobs, selected, onPick }: { jobs: PublicMapJob[]; selected: PublicMapJob | null; onPick: (spot: Spot) => void }) {
   const { map } = useMap();
   const fitted = useRef(false);
@@ -59,60 +95,33 @@ function Pins({ jobs, selected, onPick }: { jobs: PublicMapJob[]; selected: Publ
   }, [grouping, jobs]);
 
   useEffect(() => {
-    const handles = spots.map((spot) => {
-      const first = spot.jobs[0];
-      const element = document.createElement("button");
-      element.type = "button";
-      element.setAttribute("aria-label", spot.jobs.length === 1 ? `${first.title}, ${first.town}` : `${spot.jobs.length} jobs near ${first.town}`);
-      element.dataset.testid = "public-pin";
-      element.dataset.jobs = spot.jobs.map((j) => j.id).join(" ");
-      element.className = "relative grid size-11 place-items-center rounded-full bg-white shadow-md ring-2 ring-white";
-      const thumb = spot.jobs.flatMap((j) => j.media).find((m) => m.thumbUrl)?.thumbUrl;
-      if (thumb) {
-        const img = document.createElement("img");
-        img.src = thumb;
-        img.alt = "";
-        img.className = "size-full rounded-full object-cover";
-        element.appendChild(img);
-      } else {
-        element.textContent = CATEGORIES[first.category].short.slice(0, 2);
-        element.className += " text-[12px] font-semibold text-zinc-700";
-      }
-      if (spot.jobs.length > 1) {
-        const count = document.createElement("span");
-        count.textContent = String(spot.jobs.length);
-        count.className = "absolute -right-1 -top-1 grid min-w-5 h-5 place-items-center rounded-full bg-zinc-900 px-1 text-[11px] font-bold text-white ring-2 ring-white";
-        element.appendChild(count);
-      }
-      element.addEventListener("click", (event) => {
-        event.stopPropagation();
-        onPick(spot);
-      });
-      const marker = map.addMarker({ element, anchor: "center", offsetY: 0, draggable: false });
-      marker.setLngLat(spot.lng, spot.lat);
-      return marker;
-    });
-    if (!fitted.current && jobs.length > 0) {
-      fitted.current = true;
-      const lngs = jobs.map((j) => j.lng);
-      const lats = jobs.map((j) => j.lat);
-      map.fitBounds(
-        [
-          [Math.min(...lngs) - 0.05, Math.min(...lats) - 0.05],
-          [Math.max(...lngs) + 0.05, Math.max(...lats) + 0.05],
-        ],
-        { padding: { top: 90, right: 40, bottom: 60, left: 40 }, maxZoom: 11, duration: 0 },
-      );
-    }
-    return () => handles.forEach((h) => h.remove());
-  }, [map, spots, jobs, onPick]);
+    if (fitted.current || jobs.length === 0) return;
+    fitted.current = true;
+    const lngs = jobs.map((j) => j.lng);
+    const lats = jobs.map((j) => j.lat);
+    map.fitBounds(
+      [
+        [Math.min(...lngs) - 0.05, Math.min(...lats) - 0.05],
+        [Math.max(...lngs) + 0.05, Math.max(...lats) + 0.05],
+      ],
+      { padding: { top: 90, right: 40, bottom: 60, left: 40 }, maxZoom: 11, duration: 0 },
+    );
+  }, [map, jobs]);
 
   useEffect(() => {
     const job = selected;
     map.setArea(job ? { lat: job.lat, lng: job.lng, radiusMetres: AREA_METRES } : null);
     if (job) map.easeTo({ center: [job.lng, job.lat], zoom: Math.max(map.getZoom(), 12), duration: 600 });
   }, [map, selected]);
-  return null;
+  return (
+    <>
+      {spots.map((spot) => (
+        <MapMarker key={spot.key} lng={spot.lng} lat={spot.lat} z={spot.jobs.some((j) => j.id === selected?.id) ? 6000 : 0}>
+          <SpotPin spot={spot} selected={spot.jobs.some((j) => j.id === selected?.id)} onPress={() => onPick(spot)} />
+        </MapMarker>
+      ))}
+    </>
+  );
 }
 
 /** One job, as anyone may see it: what's wanted, roughly where, and its pictures. Videos stay locked. */

@@ -5,9 +5,9 @@ import type { Db, JobRow } from "@/server/db";
 import { listEvents } from "@/server/events";
 import { deleteInvoice, ensureInvoice, invoiceDTO, invoiceForJob, invoicesForTradesman, invoiceSums, listInvoices, payInvoice, unpayInvoice, updateInvoice } from "@/server/invoices";
 import { requireJob, setJobStatus } from "@/server/jobs";
-import { confirmJob, finishJob, handBackJob, moveJob, stageOfJob, toPayment } from "@/server/pipeline";
+import { assignWinner, confirmJob, finishJob, handBackJob, moveJob, stageOfJob, toPayment } from "@/server/pipeline";
 import { awardQuote, deleteQuote, getQuote } from "@/server/quotes";
-import { addJob, addQuote, addTradesman, awardedJob, BOOKED, DAY, HOUR, makeDb, NOW } from "./helpers";
+import { addJob, addQuote, addTradesman, awardedJob, BOOKED, DAY, HOUR, makeDb, NOW, QUOTE } from "./helpers";
 
 // These are about how a payment is recorded, so each says "pay anyway". Whether one is allowed without photos is tested on its own.
 const PAYMENT = { paidAt: NOW + 2 * DAY, ref: "SLEAK SF-1001", withoutPhotos: true };
@@ -426,5 +426,62 @@ describe("what the tradesman who has a job can do", () => {
     const { job, tradesman } = awardedJob(db);
     confirmJob(db, job, tradesman, "admin", NOW);
     expect(listEvents(db)[0].summary).toBe(`You confirmed ${job.ref} ${job.title} for Hartley Plumbing`);
+  });
+});
+
+describe("saying who did a job that has nobody on it", () => {
+  it("accepts their price for the customer and leaves the job where it was", () => {
+    const db = makeDb();
+    const tradesman = addTradesman(db, "Jordan", "Sleak Property Services LTD").row;
+    const job = addJob(db);
+    setJobStatus(db, job.id, "completed", NOW);
+    const before = requireJob(db, job.id);
+    const after = assignWinner(db, job.id, tradesman, { ...QUOTE, askedVersion: undefined }, NOW + HOUR);
+    expect(after).toMatchObject({ status: "completed", accepted_by: "admin", status_changed_at: before.status_changed_at });
+    expect(getQuote(db, after.awarded_quote_id!)).toMatchObject({ status: "accepted", tradesman_id: tradesman.id, submitted_by: "admin" });
+    expect(after.customer_price_pence).not.toBeNull();
+    // Finished, so their invoice is raised as for any finished job; the customer isn't asked to pay by this.
+    expect(invoiceForJob(db, job.id)).toMatchObject({ status: "due", tradesman_id: tradesman.id });
+    expect(after.payment_asked_at).toBeNull();
+    // Only on a job under way or done.
+    const open = addJob(db);
+    expect(() => assignWinner(db, open.id, tradesman, QUOTE, NOW)).toThrow(/usual way/);
+    expect(requireJob(db, open.id).status).toBe(open.status);
+  });
+
+  it("puts nothing in if the price is refused", () => {
+    const db = makeDb();
+    const tradesman = addTradesman(db).row;
+    const job = addJob(db);
+    // (Nothing in the app puts a job under way with nobody on it now, but older ones are like this.)
+    db.prepare("UPDATE jobs SET status = 'in_progress' WHERE id = ?").run(job.id);
+    expect(() => assignWinner(db, job.id, tradesman, { ...QUOTE, askedVersion: undefined, scopeIn: "Ring 07700 900123" }, NOW)).toThrow();
+    expect(requireJob(db, job.id)).toMatchObject({ status: "in_progress", awarded_quote_id: null });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE job_id = ?").get(job.id)).toEqual({ n: 0 });
+  });
+});
+
+describe("changing who is on a job", () => {
+  it("swaps the tradesman at any stage, keeping the customer's charge and what they were asked for", () => {
+    const db = makeDb();
+    const { job, tradesman } = awardedJob(db);
+    confirmJob(db, job, tradesman, "tradesman", NOW, BOOKED);
+    moveJob(db, job.id, "completed", { now: NOW + HOUR });
+    const charged = requireJob(db, job.id);
+    expect(charged.payment_asked_at).not.toBeNull();
+    expect(invoiceForJob(db, job.id)).toMatchObject({ tradesman_id: tradesman.id, status: "due" });
+
+    const other = addTradesman(db, "Sam Other", "Other & Co").row;
+    const after = assignWinner(db, job.id, other, { ...QUOTE, amountPence: 7000, askedVersion: undefined }, NOW + 2 * HOUR);
+    expect(after).toMatchObject({ status: "completed", customer_price_pence: charged.customer_price_pence, payment_asked_at: charged.payment_asked_at, payment_due_on: charged.payment_due_on });
+    expect(getQuote(db, after.awarded_quote_id!)).toMatchObject({ tradesman_id: other.id, status: "accepted", amount_pence: 7000 });
+    expect(invoiceForJob(db, job.id)).toMatchObject({ tradesman_id: other.id, status: "due" });
+    expect(getQuote(db, charged.awarded_quote_id!)?.status).toBe("declined");
+    expect(listEvents(db, 5).some((e) => e.summary.includes("moved from Hartley Plumbing to Other & Co"))).toBe(true);
+
+    // And back again, the same way; but not once the tradesman on it has been paid.
+    assignWinner(db, job.id, tradesman, { ...QUOTE, askedVersion: undefined }, NOW + 3 * HOUR);
+    payInvoice(db, invoiceForJob(db, job.id)!.id, PAYMENT, NOW + 3 * HOUR);
+    expect(() => assignWinner(db, job.id, other, { ...QUOTE, askedVersion: undefined }, NOW + 4 * HOUR)).toThrow(/already paid/);
   });
 });

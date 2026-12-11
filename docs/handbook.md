@@ -88,6 +88,11 @@ names the customer or gives the address. Pins that would overlap share one with 
   part, so their pin offers a short list to pick from instead.
 - **Select trades** opens a list to tick (a tradesman starts on their own, and the last
   choice is remembered on that device). It and the search box filter the list and the map together.
+- Beside it, three boxes: **With photos**, **No photos** and **All**. One is always chosen,
+  and all three are always on screen, so anybody missing a job can see why. Remembered on
+  that device like the trades.
+- Each pin has a small red calendar on its bottom left: how many days ago the job was
+  posted, so an old one stands out without opening it.
 - The map updates itself every few seconds: a job a customer has just sent drops in
   without a refresh.
 - On a computer with no graphics card (a remote desktop, a virtual machine, a preview
@@ -156,6 +161,9 @@ the customer as £250. Customers only ever see that one total.
   your usual margin puts it on that again.
 - **Change the usual margin.** **⋯ → Usual margin**. Every price you haven't given a
   figure of its own follows straight away. Prices already agreed don't move.
+- **Give one tradesman a margin of their own.** On their card in **Tradesmen**,
+  **⋯ → Margin on their prices**. Use 0 for your own business, so that a price you put in
+  yourself reaches the customer as it stands. Leave it empty to go back to the usual margin.
 - **The customer accepts.** Each price on their page has **Accept this price**. They say
   how they are paying, tick six boxes ([What each side agrees to](#what-each-side-agrees-to))
   and confirm the figure. It is agreed at the figure on their screen: if you or the
@@ -278,6 +286,13 @@ of that is priced in.
 - **Nothing is asked for until the work is finished.** When a job is completed, the
   customer's page shows what they owe and the day it is due by: the day
   it is finished, unless you give them longer (**⋯ → Payment terms**).
+- **But they can pay early.** From the moment a customer has accepted a price and ticked the
+  terms themselves, their page has a purple **Pay £X now** button. Nothing is due yet, so it
+  shows no date and nothing can be late. Once the job is completed they're asked as above, and
+  **Stop asking** still takes the button away. Whatever a customer has paid shows as a green
+  **Customer paid** badge on the job's board card (*Customer paid £X* while some is still to
+  pay). The **Paid** column still means you've paid the tradesman. If a paid-for job is
+  cancelled, refund them in Stripe: the app never refunds.
 - **They pay online or by bank transfer.** Online means card, Apple Pay, Google Pay or,
   for private customers and up to £4,000, Klarna, which decides who it accepts. Your
   account details for a transfer are shown too, and you record a transfer yourself once it
@@ -296,7 +311,24 @@ of that is priced in.
 - **It only asks by itself where that is safe**: the customer was shown the price here,
   and it was agreed after there were terms to agree to. For any other job (one whose
   prices you kept hidden, one from before, a demo job) press **Ask for payment**
-  yourself, or don't. **Stop asking** takes the bill off their page.
+  yourself, or don't. **Stop asking** takes the bill off their page. A job you or a tool
+  put in for a customer, with no price they accepted here, is one of these: set **You
+  charge** under Money, then **Ask for payment**. Until you do, its board card says **No
+  charge set** or **Not asked to pay**, and their page has no button and no bank details.
+- **Anybody can be put on a job under way or finished, at any point.** With nobody on it
+  (you did it yourself, or it was agreed off the app) press **Say who's doing it** under
+  Prices; with somebody, **Change** beside their name. Pick the tradesman, Sleak Property
+  Services included, and enter their price: it's accepted for the customer, and the job stays
+  in its stage. What the customer is charged and asked to pay stays as it was. Changing who it
+  is drops the last one's booking, agreed day and unpaid invoice (a finished job gets a new
+  one), and a customer shown prices is asked to tick the boxes again. Once you've paid the
+  tradesman on it, undo that payment first (drag the card back to Completed).
+- **Mark as paid** records everything still owed as paid today, in one press. **Record a
+  payment** is for part of it or another day, and works on a job with no charge set: what
+  they paid becomes what you charge.
+- **Who put a job in** is on its board card and in its window: **Customer posted** (through
+  their link or account), **Added by you**, or **Added by API** (with the key's name in the
+  window, such as the tool posting jobs from GoHighLevel).
 - **Paying late.** A job past its date shows as overdue to you both. Your window works
   out what could be added: for a private customer, interest at your rate above the
   Bank of England base rate (4% above to start with), for a business the statutory 8%
@@ -429,6 +461,27 @@ the ID review window (for everything but the ID, which that window decides itsel
 - Press a filled one again, or **Undo**, to go back.
 - **If they have sent ID pictures**, either button opens them first. If not, the tick
   means you have seen it in person, and the cross asks them to send it.
+
+### The purple tick: a biometric check through Stripe
+
+Beside the blue tick there is a purple one. A tradesman with an account presses
+**Verify with Stripe** in their **Profile** and is taken to Stripe's own page, where they
+photograph their passport, driving licence or ID card and take a live selfie. Stripe matches
+the two. When it has, the shield turns from a purple outline to solid purple, and customers
+see **Biometric ID verified** next to their prices. Customers don't see an empty one.
+
+- Stripe keeps the photos; the app only keeps whether it passed. If it didn't, the tradesman
+  is told why in plain words and can try again (three times a day).
+- Coming back from Stripe's page proves nothing: the app asks Stripe itself.
+- You see it on their card in **Tradesmen** (*Biometric* or *No biometric*) and in their
+  profile, where you can take the tick away. You can't give it: only Stripe's answer can.
+- Each finished check costs a little on your Stripe account, so no more than 40 can be
+  started in a day by everybody together.
+
+A slim bar across the top of a tradesman's map nudges them to add what's missing from their profile:
+Google reviews, a Facebook page, Companies House if they're limited, photo ID and the purple
+tick. **Add now** opens their profile; the cross (or *Not now*) hides it on that device
+for a week. Anything added and waiting for you counts as added.
 
 ### ID checks
 

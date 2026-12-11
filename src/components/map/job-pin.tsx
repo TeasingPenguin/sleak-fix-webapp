@@ -6,6 +6,7 @@ import { useRef, type PointerEvent } from "react";
 import { JobPhoto } from "@/components/job/job-photo";
 import { StageDot } from "@/components/job/stage-dot";
 import { pinBadge } from "@/components/job/describe";
+import { useNow } from "@/lib/client/hooks";
 import { cn } from "@/lib/cn";
 import { stageOf } from "@/lib/stages";
 import type { JobDTO } from "@/lib/types";
@@ -63,6 +64,27 @@ function Badge({ job }: { job: JobDTO }) {
   return (
     <span className={cn(base, badge.kind === "awarded" ? "bg-emerald-500 text-white" : "bg-zinc-900 text-white")} aria-hidden="true">
       <Check className="size-3" strokeWidth={3.2} />
+    </span>
+  );
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * How many days ago the job was posted, as a little red calendar on the bottom left of the pin
+ * (Jordan, 11 December 2026), so an old job stands out without having to open it. The stage dot is
+ * top left, the count top right and an urgent job's red dot bottom right.
+ */
+function AgeBadge({ createdAt }: { createdAt: number }) {
+  const now = useNow(10 * 60_000);
+  const days = Math.max(0, Math.floor((now - createdAt) / DAY_MS));
+  return (
+    <span className="absolute -left-1.5 bottom-px z-10 flex w-[22px] flex-col overflow-hidden rounded-[5px] shadow-sm ring-2 ring-white" data-testid="pin-age" data-days={days} aria-hidden="true">
+      <span className="flex h-[5px] items-center justify-center gap-[6px] bg-red-700">
+        <span className="size-[2px] rounded-full bg-white/80" />
+        <span className="size-[2px] rounded-full bg-white/80" />
+      </span>
+      <span className="grid h-[15px] place-items-center bg-red-500 text-[10.5px] font-bold tabular-nums leading-none text-white">{days > 99 ? "99+" : days}</span>
     </span>
   );
 }
@@ -141,6 +163,7 @@ export function JobPin({
           <JobPhoto job={job} className="size-full rounded-[15px]" />
         </span>
         <Badge job={job} />
+        <AgeBadge createdAt={job.createdAt} />
         {/* Whether a tradesman has been paid is only worked out for the admin, who is the only one told. */}
         <StageDot stage={job.role === "admin" ? stageOf(job) : job.status} className="absolute -left-1 -top-1 z-10 size-4 shadow-sm ring-2 ring-white" />
         {urgent && (

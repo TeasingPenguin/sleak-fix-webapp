@@ -66,3 +66,48 @@ for (const mobile of [false, true]) {
     await context.close();
   });
 }
+
+for (const mobile of [false, true]) {
+  test(`the photos switch is always on screen, picks one of three, and is remembered (${mobile ? "phone" : "desktop"})`, async ({ admin, browser }) => {
+    const tag = mobile ? "phone" : "desktop";
+    const trade = await createTradesman(admin, `Pia ${tag}`, "Pia Plumbing", { trades: ["plumbing"] });
+    await createJob(admin, `Photos ${tag}: bare`, { category: "plumbing" });
+
+    const { page, context } = await visitor(browser, { mobile });
+    await openPinGate(page, trade.urlKey);
+    await enterPin(page, trade.pin);
+    await mapReady(page);
+    const picker = page.getByTestId("media-picker");
+    const row = page.getByTestId("job-row").filter({ hasText: `Photos ${tag}: bare` });
+    const press = (id: string) => (mobile ? page.getByTestId(`media-${id}`).tap() : page.getByTestId(`media-${id}`).click());
+
+    // All three choices, side by side and all on the screen, with All chosen to begin with.
+    await expect(picker).toHaveAttribute("data-value", "all");
+    for (const id of ["with", "without", "all"]) await expect(page.getByTestId(`media-${id}`)).toBeVisible();
+    const at = (await picker.boundingBox())!;
+    expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await expect(picker.getByRole("radio", { checked: true })).toHaveText("All");
+    if (!mobile) {
+      await expect(row).toHaveCount(1);
+      // Its pin carries how many days old it is.
+      await expect(page.locator(`[data-testid="job-pin"]`).filter({ has: page.getByTestId("pin-age") }).first()).toBeVisible();
+      await expect(page.getByTestId("pin-age").first()).toHaveAttribute("data-days", "0");
+    }
+
+    // With photos only: this one has none, so it goes, and the list says why.
+    await press("with");
+    await expect(picker).toHaveAttribute("data-value", "with");
+    await expect(picker.getByRole("radio", { checked: true })).toHaveCount(1);
+    if (!mobile) {
+      await expect(row).toHaveCount(0);
+    }
+    await page.reload();
+    await mapReady(page);
+    await expect(picker).toHaveAttribute("data-value", "with");
+    await press("without");
+    if (!mobile) await expect(row).toHaveCount(1);
+    await press("all");
+    await expect(picker).toHaveAttribute("data-value", "all");
+    await context.close();
+  });
+}

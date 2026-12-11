@@ -1,3 +1,4 @@
+import { bioView } from "./biometric";
 import { LINK_KIND_IDS, LINK_KINDS, OWN_FIGURES } from "@/lib/categories";
 import { SETUP_NEEDED, type SetupItem } from "@/lib/setup";
 import { portfolioItems } from "./portfolio";
@@ -508,7 +509,7 @@ export function refreshLinksNowAndThen(db: Db, now: number, env: Env = process.e
  */
 export function trustOf(
   db: Db,
-  tradesman: Pick<TradesmanRow, "id" | "photo_key" | "photo_checked_at" | "id_verified_at"> & Partial<Pick<TradesmanRow, "name" | "business_name" | "pl_checked_at" | "pl_expires_on" | "pl_cover_pounds" | "pl_refused_reason">>,
+  tradesman: Pick<TradesmanRow, "id" | "photo_key" | "photo_checked_at" | "id_verified_at" | "bio_verified_at"> & Partial<Pick<TradesmanRow, "name" | "business_name" | "pl_checked_at" | "pl_expires_on" | "pl_cover_pounds" | "pl_refused_reason">>,
   photoUrl: string | null,
   now: number,
   /** Whether `photoUrl` is the address of the blurred copy: true for a price a customer hasn't accepted yet. */
@@ -530,6 +531,7 @@ export function trustOf(
     photoSoft: shown !== null && soft,
     initial: initialOf(tradesman.business_name || tradesman.name || ""),
     idVerified: tradesman.id_verified_at !== null,
+    bioVerified: tradesman.bio_verified_at !== null,
     insured: insuredFor(tradesman, now),
     google: reviews("google"),
     facebook: reviews("facebook"),
@@ -575,6 +577,7 @@ export function profileView(db: Db, tradesman: TradesmanRow, viewer: By, now: nu
     idVerified: tradesman.id_verified_at !== null,
     idVerifiedAt: tradesman.id_verified_at,
     idCheck: idCheckView(db, tradesman),
+    bio: bioView(db, tradesman, env),
     links: linksFor(db, tradesman.id).map((row) => linkDTO(row, now)),
     canSearch: { google: canSearch("google", env), facebook: canSearch("facebook", env), yell: canSearch("yell", env), company: canSearch("company", env) },
     // What a customer sees while they are still choosing: the blurred copy and the first letter.

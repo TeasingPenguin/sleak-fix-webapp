@@ -21,6 +21,19 @@ export function marginPercent(db: Db): number {
 }
 
 /**
+ * The margin each tradesman's prices take: their own where the admin gave them
+ * one (none at all for the business's own), otherwise the usual one.
+ */
+export function marginsOf(db: Db): (tradesmanId: string) => number {
+  const usual = marginPercent(db);
+  const own = new Map<string, number>();
+  for (const row of db.prepare("SELECT id, margin_percent FROM tradesmen WHERE margin_percent IS NOT NULL").all() as { id: string; margin_percent: number }[]) {
+    own.set(row.id, cleanMarginPercent(row.margin_percent));
+  }
+  return (tradesmanId) => own.get(tradesmanId) ?? usual;
+}
+
+/**
  * Changes the usual margin. Every price the admin hasn't set a figure for
  * follows it straight away, on the admin's screen and the customer's.
  * Prices already agreed don't move.

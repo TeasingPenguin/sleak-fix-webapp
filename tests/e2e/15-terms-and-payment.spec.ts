@@ -116,7 +116,11 @@ test("from the first tick to paid by card: both sides agree, the photos go in, a
   await expect(agreed).toContainText("You accepted £140");
   await expect(agreed.getByTestId("cancel-by")).toContainText("Your 14-day right to cancel lasts until");
   await expect(tracker.getByTestId("confirm-terms")).toHaveCount(0);
-  await expect(tracker.getByTestId("bill")).toHaveCount(0);
+  // From acceptance they can pay at any time (Jordan, 10 December 2026): nothing is due yet, so no date and nothing late.
+  const early = tracker.getByTestId("bill");
+  await expect(early).toContainText("Pay now, or when it's done");
+  await expect(early.getByTestId("bill-when")).toContainText("Nothing is due until the work is finished");
+  await expect(early.getByTestId("pay-card")).toHaveText("Pay £140 now");
 
   let seen = await adminJob(admin, job.id);
   expect(seen).toMatchObject({ status: "awarded", payingAs: "household", customerToConfirm: false });
@@ -328,8 +332,9 @@ test("the admin asks, stops asking, records money that came another way and adds
   const title = "Terms: bill kept by hand";
   const { token, job, quoteId, customer: api } = await pricedJob(admin, baseURL as string, title, ["Liam Late", "Late Lintels"]);
   expect((await api.post(`/api/c/${token}/accept`, { data: { optionId: quoteId, pricePence: 14000, payingAs: "business", agree: AGREED.agree, scopeSeen: 1 } })).status()).toBe(200);
-  // Nothing is asked for until the work is done, and nobody can start a payment before then.
-  expect((await api.post(`/api/c/${token}/pay`, { data: {} })).status()).toBe(409);
+  // Nothing is asked for until the work is done, though they could pay early: no date, nothing late.
+  const before = ((await (await api.get(`/api/c/${token}`)).json()) as { job: { bill: { early: boolean; dueOn: string | null; duePence: number } } }).job.bill;
+  expect(before).toMatchObject({ early: true, dueOn: null, duePence: 14000 });
   await moveJob(admin, job.id, "completed");
   expect((await adminJob(admin, job.id)).bill).toMatchObject({ asked: true, pricePence: 14000, duePence: 14000 });
 

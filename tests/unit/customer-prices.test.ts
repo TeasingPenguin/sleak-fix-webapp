@@ -5,6 +5,7 @@ import type { Db, JobRow, TradesmanRow } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { listEvents } from "@/server/events";
 import { getJob, requireJob, setJobStatus, updateJob } from "@/server/jobs";
+import { updateTradesman } from "@/server/tradesmen";
 import { confirmJob, handBackJob, moveJob } from "@/server/pipeline";
 import { awardQuote, costOf, customerPriceOf, deleteQuote, getQuote, setCustomerPrice, submitQuote, withdrawQuote } from "@/server/quotes";
 import { marginPercent, setMarginPercent } from "@/server/settings";
@@ -136,7 +137,7 @@ describe("what the customer is shown", () => {
     const mine = customerJob(db, link);
     expect(mine.quoteCount).toBe(2);
     // Neither tradesman has filled in a profile, so there is nothing yet to judge them by. Of who they are, one letter.
-    const trust = (initial: string) => ({ photoUrl: null, photoSoft: false, initial, idVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) });
+    const trust = (initial: string) => ({ photoUrl: null, photoSoft: false, initial, idVerified: false, bioVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) });
     const scope = { included: "The work described", excluded: "Decorating" };
     expect(mine.options).toEqual([
       { id: expect.any(String), number: 1, pricePence: 13300, startDate: "2026-12-01", durationText: "Half a day", includesMaterials: true, scope, version: 1, stale: false, trust: trust("H") },
@@ -456,5 +457,30 @@ describe("a tradesman changing their price", () => {
     setCustomerPrice(db, q.id, 24999, NOW);
     price(db, job, dan, 20000, NOW, { note: "Can do Saturday" });
     expect(getQuote(db, q.id)!.customer_price_pence).toBe(24999);
+  });
+});
+
+describe("a tradesman's own margin", () => {
+  it("puts nothing on the business's own prices, and the usual margin on everybody else's", () => {
+    const { db, link, job, dan, chris } = setup();
+    updateTradesman(db, dan.id, { marginPercent: 0 }, NOW);
+    const ownPrice = price(db, job, dan, 20000);
+    const theirs = price(db, job, chris, 20000);
+    const admin = adminFeed(db, NOW).jobs[0].quotes;
+    expect(admin.find((q) => q.id === ownPrice.id)).toMatchObject({ customerPricePence: 20000, marginPercent: 0 });
+    expect(admin.find((q) => q.id === theirs.id)).toMatchObject({ customerPricePence: withMargin(20000, DEFAULT_MARGIN_PERCENT), marginPercent: DEFAULT_MARGIN_PERCENT });
+    updateJob(db, job.id, { showPrices: true }, NOW, SECRET);
+    const shown = customerJob(db, link).options.map((o) => o.pricePence).sort((a, b) => a - b);
+    expect(shown).toEqual([20000, withMargin(20000, DEFAULT_MARGIN_PERCENT)]);
+    // Back to the usual margin when it is cleared.
+    updateTradesman(db, dan.id, { marginPercent: null }, NOW);
+    expect(adminFeed(db, NOW).jobs[0].quotes.find((q) => q.id === ownPrice.id)?.customerPricePence).toBe(withMargin(20000, DEFAULT_MARGIN_PERCENT));
+  });
+
+  it("is what a customer's acceptance is checked against", () => {
+    const { db, job, dan } = setup();
+    updateTradesman(db, dan.id, { marginPercent: 10 }, NOW);
+    const q = price(db, job, dan, 10000);
+    expect(refusal(() => awardQuote(db, job.id, q.id, NOW, { by: "customer", sawPence: withMargin(10000, DEFAULT_MARGIN_PERCENT) })).status).toBe(409);
   });
 });

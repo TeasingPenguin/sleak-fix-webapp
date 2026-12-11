@@ -800,6 +800,7 @@ export function AdminApp({ initialFeed }: { initialFeed: AdminFeed }) {
         tradesmen={tradesmen}
         jobs={adminJobs}
         now={now}
+        usualMargin={marginPercent}
         refresh={refreshAll}
         onShowJobs={(title, ids) => {
           setDrawer(null);

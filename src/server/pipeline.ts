@@ -1,5 +1,5 @@
 import { JOB_STATUS_IDS, isWonStatus, type JobStatus } from "@/lib/categories";
-import type { PaymentInput } from "@/lib/schemas";
+import type { PaymentInput, QuoteInput } from "@/lib/schemas";
 import { checkMove, stageOf, type Movable, type StageId } from "@/lib/stages";
 import { recordBooked, tradesmanAgreement, type Signer } from "./agreements";
 import type { Db, InvoiceRow, JobRow, QuoteRow, TradesmanRow } from "./db";
@@ -8,7 +8,7 @@ import { logEvent } from "./events";
 import { dropUnpaidInvoice, ensureInvoice, invoiceForJob, payInvoice, unpayInvoice } from "./invoices";
 import { FORGET_WINNER, requireJob, restoreTarget, setJobStatus } from "./jobs";
 import { askWhenFinished } from "./payments";
-import { awardQuote, quoteFor } from "./quotes";
+import { awardQuote, quoteFor, submitQuote } from "./quotes";
 
 /**
  * Moving a job along: the one place where a job's status, its prices and its
@@ -119,9 +119,55 @@ export function moveJob(db: Db, jobId: string, to: StageId, options: { now: numb
   })();
 }
 
-/* ------------------------------ the tradesman's side ------------------------------ */
-
 const tradeName = (t: TradesmanRow) => t.business_name || t.name;
+
+/**
+ * Says who is doing, or did, a job that is under way or done, with their price, whether nobody
+ * is on it yet (the business did it itself, or it was agreed off the app) or somebody else is
+ * (Jordan, 11 December 2026: the admin can put anybody on a job at any point). The price goes
+ * through `submitQuote` and is accepted by the admin through `awardQuote` like any other; both
+ * only work on an open job, so it is open for the length of this transaction and nobody can see
+ * it in between. The job stays in its stage.
+ *
+ * Changing who is on it forgets what hung on the last one's acceptance (`FORGET_WINNER`): their
+ * booking, the day agreed, their unpaid invoice, and the customer's ticked boxes, which were for
+ * that price, so a customer shown prices is asked to tick them again. What the customer was
+ * charged stays the same, and so does anything they were asked to pay, or have paid. A tradesman
+ * already paid for the job can't be swapped out: undo that payment first.
+ */
+export function assignWinner(db: Db, jobId: string, tradesman: TradesmanRow, input: QuoteInput, now: number): JobRow {
+  return db.transaction((): JobRow => {
+    const job = requireJob(db, jobId);
+    if (!isWonStatus(job.status)) throw conflict("This is for a job that's under way or done. Add a price in the usual way.", "job_closed");
+    const invoice = invoiceForJob(db, jobId);
+    if (job.awarded_quote_id && invoice?.status === "paid") {
+      throw conflict("You've already paid the tradesman for this job. Drag it back to Completed to undo that payment first.", "move_blocked");
+    }
+    const stage = job.status;
+    const charge = job.customer_price_pence;
+    const was = job.awarded_quote_id ? db.prepare("SELECT t.* FROM quotes q JOIN tradesmen t ON t.id = q.tradesman_id WHERE q.id = ?").get(job.awarded_quote_id) as TradesmanRow | undefined : undefined;
+    if (job.awarded_quote_id) {
+      db.prepare("UPDATE quotes SET status = 'declined', updated_at = ? WHERE id = ?").run(now, job.awarded_quote_id);
+      db.prepare(`UPDATE jobs SET ${FORGET_WINNER} WHERE id = ?`).run(jobId);
+      dropUnpaidInvoice(db, jobId);
+    }
+    db.prepare("UPDATE jobs SET status = 'open' WHERE id = ?").run(jobId);
+    const quote = submitQuote(db, { job: requireJob(db, jobId), tradesman, input, by: "admin" }, now);
+    // A charge the customer already had stands; otherwise it is this price's own figure.
+    awardQuote(db, jobId, quote.id, now, { by: "admin", pricePence: charge ?? undefined });
+    // Back where it was, with when it got there unchanged, and still asking for what it was asking for.
+    db.prepare(
+      "UPDATE jobs SET status = ?, status_changed_at = ?, payment_asked_at = ?, payment_due_on = ?, late_fee_pence = ?, late_fee_note = ?, updated_at = ? WHERE id = ?",
+    ).run(stage, job.status_changed_at, job.payment_asked_at, job.payment_due_on, job.late_fee_pence, job.late_fee_note, now, jobId);
+    if (stage === "completed") ensureInvoice(db, requireJob(db, jobId), now, "admin");
+    if (was && was.id !== tradesman.id) {
+      logEvent(db, { type: "job.reassigned", actor: "admin", jobId, tradesmanId: tradesman.id, summary: `${job.ref} ${job.title} moved from ${tradeName(was)} to ${tradeName(tradesman)}` }, now);
+    }
+    return requireJob(db, jobId);
+  })();
+}
+
+/* ------------------------------ the tradesman's side ------------------------------ */
 
 /** This tradesman's accepted price on a job that is theirs, or an error saying it isn't. */
 function requireWon(db: Db, job: JobRow, tradesman: TradesmanRow): QuoteRow {

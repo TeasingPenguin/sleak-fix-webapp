@@ -31,6 +31,9 @@ test.describe("the board", () => {
     await expect(boardCard(page, fresh.id)).toHaveAttribute("data-stage", "open", { timeout: 15_000 });
     await expect(boardColumn(page, "open").getByTestId("board-card").filter({ hasText: "Board: just arrived" })).toBeVisible();
     await expect(boardCard(page, fresh.id).getByTestId("card-money")).toHaveText("No prices yet");
+    // Put in by the admin, not posted by the customer, and the card says so.
+    await expect(boardCard(page, fresh.id).getByTestId("card-origin")).toHaveAttribute("data-origin", "admin");
+    await expect(boardCard(page, fresh.id).getByTestId("card-origin")).toHaveText("Added by you");
     await expect(boardCard(page, job.id)).toHaveAttribute("data-stage", "awarded");
     await expect(boardCard(page, job.id)).toContainText("Board & Sons");
     await expect(boardCard(page, job.id).getByTestId("card-money")).toHaveText("£170");
@@ -90,6 +93,10 @@ test.describe("the board", () => {
     await expect(card).toHaveAttribute("data-stage", "completed");
     await expect(card.getByTestId("card-money")).toHaveText("£504 to pay");
     expect((await jobIn(admin, job.id)).invoice).toMatchObject({ status: "due", totalPence: 50400 });
+    // Finished, but the customer can't pay until there's a charge and they've been asked: the card says which.
+    const bill = ((await (await admin.get("/api/admin/feed")).json()) as { jobs: { id: string; bill: { asked: boolean; pricePence: number | null } }[] }).jobs.find((j) => j.id === job.id)!.bill;
+    if (bill.asked) await expect(card.getByTestId("card-not-asked")).toHaveCount(0);
+    else await expect(card.getByTestId("card-not-asked")).toHaveText(bill.pricePence === null ? "No charge set" : "Not asked to pay");
 
     // Paid: asks how, shows where to send it, and only then moves.
     await dragCard(page, card, boardColumn(page, "paid"));
@@ -250,5 +257,58 @@ test.describe("the board", () => {
     const refused = await admin.post(`/api/admin/jobs/${job.id}/move`, { data: { to: "open" } });
     expect(refused.status()).toBe(409);
     expect((await refused.json()).error).toBe("move_blocked");
+  });
+
+  test("a finished job with nobody on it can say who did it, and a long payment reference stays inside the window", async ({ admin, adminPage: page }) => {
+    const own = await createTradesman(admin, "Jo Board", "Board Own Services");
+    const job = await createJob(admin, "Board: done by us");
+    await moveJob(admin, job.id, "completed");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBoard(page);
+    const card = boardCard(page, job.id);
+    await expect(card).toHaveAttribute("data-stage", "completed", { timeout: 15_000 });
+    await card.click();
+    const detail = page.getByTestId("job-detail");
+    await expect(detail).toContainText("Nobody is down as doing this job");
+    await detail.getByTestId("add-quote").filter({ hasText: "Say who's doing it" }).click();
+    await detail.getByTestId("quote-tradesman").selectOption(own.id);
+    await detail.getByLabel("Your best price").fill("250");
+    await detail.getByTestId("quote-submit").click();
+    await expect(detail.getByTestId("winner")).toContainText("Completed by");
+    await expect(detail.getByTestId("winner")).toContainText("Board Own Services");
+    await expect(card).toHaveAttribute("data-stage", "completed");
+
+    // Changed to somebody else, at any point: the job stays finished.
+    const other = await createTradesman(admin, "Ola Other", "Board Other Ltd");
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await openBoard(page);
+    await boardCard(page, job.id).click();
+    await detail.getByTestId("change-winner").click();
+    await expect(detail.getByTestId("assign-note")).toContainText("still charged");
+    await detail.getByTestId("quote-tradesman").selectOption(other.id);
+    await detail.getByLabel("Your best price").fill("200");
+    await detail.getByTestId("quote-submit").click();
+    await expect(detail.getByTestId("winner")).toContainText("Board Other Ltd");
+    await expect(boardCard(page, job.id)).toHaveAttribute("data-stage", "completed");
+
+    // Marked as paid by hand in one press: the board card says the customer has paid.
+    await detail.getByTestId("bill-mark-paid").click();
+    await expect(detail.getByTestId("bill-admin")).toHaveAttribute("data-state", "paid");
+    await expect(boardCard(page, job.id).getByTestId("card-customer-paid")).toHaveText("Customer paid");
+
+    // A payment recorded with a reference that has no spaces in it once pushed the whole column past the window's edge.
+    const recorded = await admin.post(`/api/admin/jobs/${job.id}/bill`, { data: { action: "record", amountPence: 5000, ref: "LLOYDS-TXN-0000000000000000000000000000000000000000/INV-000170" } });
+    expect(recorded.status(), await recorded.text()).toBe(200);
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await openBoard(page);
+    await boardCard(page, job.id).click();
+    await expect(page.getByTestId("bill-payments")).toBeVisible();
+    const sticksOut = await page.getByTestId("job-detail").evaluate((root) => {
+      const edge = root.getBoundingClientRect().right;
+      return [...root.querySelectorAll("header, section, [data-testid=bill-payments]")].filter((el) => el.getBoundingClientRect().right > edge + 1).length;
+    });
+    expect(sticksOut).toBe(0);
   });
 });

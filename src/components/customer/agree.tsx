@@ -237,13 +237,18 @@ export function PayCard({ bill, acceptUrl, preview }: { bill: CustomerBill; acce
   const split = bill.lateFeePence > 0 || bill.paidPence > 0;
   return (
     <div className={cn("rounded-2xl bg-white p-4 shadow-sm ring-1 ring-inset", bill.overdue ? "ring-red-300" : "ring-zinc-200")} data-testid="bill" data-state={bill.overdue ? "overdue" : "due"}>
-      <p className="text-[11.5px] font-semibold uppercase tracking-wider text-zinc-400">To pay</p>
+      <p className="text-[11.5px] font-semibold uppercase tracking-wider text-zinc-400">{bill.early ? "Pay now, or when it's done" : "To pay"}</p>
       <p className="mt-0.5 text-[28px] font-semibold tabular-nums leading-none tracking-tight text-zinc-900" data-testid="bill-due">
         {formatPence(bill.duePence)}
       </p>
       {bill.dueOn && (
         <p className={cn("mt-1.5 text-[13px] leading-relaxed", bill.overdue ? "font-medium text-red-700" : "text-zinc-600")} data-testid="bill-when">
           {bill.overdue ? `This was due on ${formatIsoDay(bill.dueOn)}.` : bill.dueToday ? "The work is finished. Payment is due today." : `The work is finished. Please pay by ${formatIsoDay(bill.dueOn)}.`}
+        </p>
+      )}
+      {bill.early && (
+        <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-600" data-testid="bill-when">
+          Nothing is due until the work is finished. You can pay now if you&apos;d rather. If the job is cancelled, we refund what you&apos;re owed.
         </p>
       )}
       {split && (
@@ -255,9 +260,9 @@ export function PayCard({ bill, acceptUrl, preview }: { bill: CustomerBill; acce
         </dl>
       )}
       {bill.card ? (
-        <Button variant="primary" size="md" className="mt-3.5 w-full" loading={busy} disabled={preview} title={preview ? "Customers pay from their own link" : undefined} onClick={() => void pay()} data-testid="pay-card">
+        <Button variant="primary" size="md" className="mt-3.5 w-full !bg-[#635bff] !text-white hover:!bg-[#5146e5]" loading={busy} disabled={preview} title={preview ? "Customers pay from their own link" : undefined} onClick={() => void pay()} data-testid="pay-card">
           <CreditCard className="size-4" />
-          Pay {formatPence(bill.duePence)} online
+          Pay {formatPence(bill.duePence)} now
         </Button>
       ) : bill.transfer ? null : (
         <p className="mt-3 rounded-xl bg-zinc-50 px-3 py-2.5 text-[13px] leading-relaxed text-zinc-700 ring-1 ring-inset ring-zinc-200" data-testid="pay-ask">

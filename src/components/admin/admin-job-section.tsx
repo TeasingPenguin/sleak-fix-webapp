@@ -1,5 +1,6 @@
 "use client";
 
+import { originWords } from "@/lib/origin";
 import { AdminCancelCard } from "../job/cancel";
 import { Archive, ArchiveRestore, Banknote, Check, CirclePause, CirclePlay, CircleUserRound, ExternalLink, Hammer, Link2, Mail, Map as MapIcon, MapPin, MessageCircle, Pencil, Phone, Plus, ReceiptText, RotateCcw, StickyNote, Trash2, Trophy, Undo2, UserRound, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -322,9 +323,13 @@ export function AdminJobSection({
   const lowest = live.filter((q) => q.status === "submitted").reduce<number | null>((min, q) => (min === null || q.amountPence < min ? q.amountPence : min), null);
   const awarded = job.awardedQuoteId ? job.quotes.find((q) => q.id === job.awardedQuoteId) : undefined;
   const canAccept = job.status === "open" || job.status === "paused";
-  const canAdd = job.status === "open";
-  // A tradesman can only have one price per job: offer the ones who haven't sent one.
-  const available = tradesmen.filter((t) => t.active && !job.quotes.some((q) => q.tradesman?.id === t.id && q.status !== "withdrawn"));
+  // Under way or done: say who is doing it, with their price, whether nobody is on it yet (the business did it itself,
+  // or it was agreed off the app) or somebody else is. Jordan, 11 December 2026: any tradesman, at any point.
+  const assigning = isWonStatus(job.status);
+  const nobodyOnIt = assigning && !awarded;
+  const canAdd = job.status === "open" || nobodyOnIt;
+  // A tradesman can only have one price per job: offer the ones who haven't sent one. Putting somebody on a job, it's anybody.
+  const available = tradesmen.filter((t) => t.active && (assigning || !job.quotes.some((q) => q.tradesman?.id === t.id && q.status !== "withdrawn")));
 
   const setStatus = (status: AdminJob["status"], message: string) => run(`status:${status}`, () => api(`/api/admin/jobs/${job.id}`, { method: "PATCH", body: { status } }), message);
 
@@ -357,7 +362,7 @@ export function AdminJobSection({
           !adding && (
             <Button variant="secondary" size="sm" onClick={() => setAdding(true)} disabled={tradesmen.length === 0} data-testid="add-quote">
               <Plus className="size-3.5" />
-              Add a price
+              {nobodyOnIt ? "Say who's doing it" : "Add a price"}
             </Button>
           )
         }
@@ -374,10 +379,16 @@ export function AdminJobSection({
                 {job.status === "awarded" ? "Waiting for the tradesman to confirm. You can confirm it for them below." : ""}
               </p>
             </div>
-            <Button variant="secondary" size="sm" onClick={() => setStatus("open", "Job reopened. All prices are live again.")} loading={pending === "status:open"} className="shrink-0 bg-white/15 text-white ring-white/30 hover:bg-white/25">
-              <RotateCcw className="size-3.5" />
-              Choose again
-            </Button>
+            <span className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
+              <Button variant="secondary" size="sm" onClick={() => setAdding(true)} disabled={adding} className="bg-white/15 text-white ring-white/30 hover:bg-white/25" data-testid="change-winner">
+                <Pencil className="size-3.5" />
+                Change
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setStatus("open", "Job reopened. All prices are live again.")} loading={pending === "status:open"} className="bg-white/15 text-white ring-white/30 hover:bg-white/25">
+                <RotateCcw className="size-3.5" />
+                Choose again
+              </Button>
+            </span>
           </div>
         )}
 
@@ -406,15 +417,23 @@ export function AdminJobSection({
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden">
               <div className="mb-3 rounded-2xl bg-zinc-50 p-4 ring-1 ring-inset ring-zinc-200">
                 <div className="mb-3 flex items-center justify-between">
-                  <p className="text-sm font-semibold text-zinc-900">Enter a price for a tradesman</p>
+                  <p className="text-sm font-semibold text-zinc-900">{assigning ? (awarded ? "Change who is doing this job, or their price" : "Who is doing this job, and their price") : "Enter a price for a tradesman"}</p>
                   <button type="button" aria-label="Cancel" onClick={() => setAdding(false)} className="grid size-7 place-items-center rounded-full text-zinc-500 hover:bg-zinc-200">
                     <X className="size-4" />
                   </button>
                 </div>
+                {assigning && (
+                  <p className="mb-3 text-[12.5px] leading-relaxed text-zinc-600" data-testid="assign-note">
+                    {job.customerPricePence != null ? `The customer is still charged ${formatPence(job.customerPricePence)}. ` : "What the customer is charged becomes this price, with your margin on it. "}
+                    {awarded
+                      ? "The last tradesman's booking, the day agreed and any unpaid invoice go. If the customer can see prices, they're asked to tick the boxes again."
+                      : "It's accepted for the customer, and the job stays where it is."}
+                  </p>
+                )}
                 <QuoteForm
                   job={job}
                   now={now}
-                  submitLabel="Save price"
+                  submitLabel={assigning ? "Save and put them on it" : "Save price"}
                   needsScope={false}
                   canSubmit={Boolean(onBehalfOf)}
                   onCancel={() => setAdding(false)}
@@ -423,7 +442,7 @@ export function AdminJobSection({
                     await refresh();
                     setAdding(false);
                     setOnBehalfOf("");
-                    toast.success("Price saved");
+                    toast.success(assigning ? "They're on the job, at that price" : "Price saved");
                   }}
                   before={
                     <label className="flex flex-col gap-1.5">
@@ -452,7 +471,11 @@ export function AdminJobSection({
 
         {job.quotes.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-zinc-200 px-4 py-6 text-center text-[13.5px] leading-relaxed text-zinc-500">
-            {job.status === "paused" ? "This job is paused, so tradesmen can't see it yet." : "No prices yet. Tradesmen can see this job on their map and send one."}
+            {job.status === "paused"
+              ? "This job is paused, so tradesmen can't see it yet."
+              : nobodyOnIt
+                ? "Nobody is down as doing this job. Press Say who's doing it to add them and their price. It's accepted for the customer, and the job stays where it is."
+                : "No prices yet. Tradesmen can see this job on their map and send one."}
           </p>
         ) : (
           <ul className="space-y-2.5">
@@ -492,7 +515,9 @@ export function AdminJobSection({
                 Has an account
               </Badge>
             )}
-            <Badge tone={job.source === "customer" ? "blue" : "neutral"}>{job.source === "customer" ? (job.linkId ? "Posted through their link" : "Posted from their account") : "Added by you"}</Badge>
+            <span title={originWords(job.origin).long} data-testid="job-origin" data-origin={job.origin.how}>
+              <Badge tone={originWords(job.origin).customer ? "blue" : "neutral"}>{originWords(job.origin).short}</Badge>
+            </span>
           </span>
         }
       >

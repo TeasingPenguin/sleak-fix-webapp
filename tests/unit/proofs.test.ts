@@ -140,10 +140,10 @@ describe("what a customer is shown about whoever a price is from", () => {
     price(dan, 10000);
     await chooseLink(db, dan, "google", PLACE_ID, "tradesman", NOW, KEYS, fetcher);
     await chooseLink(db, dan, "company", "09876543", "tradesman", NOW, KEYS, fetcher);
-    expect(shownTo(db, link)).toEqual([{ photoUrl: null, photoSoft: false, initial: "H", idVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }]);
+    expect(shownTo(db, link)).toEqual([{ photoUrl: null, photoSoft: false, initial: "H", idVerified: false, bioVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }]);
 
     checkLink(db, dan.id, "google", true, NOW);
-    expect(shownTo(db, link)).toEqual([{ photoUrl: null, photoSoft: false, initial: "H", idVerified: false, insured: null, google: { rating: 4.8, reviews: 127 }, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }]);
+    expect(shownTo(db, link)).toEqual([{ photoUrl: null, photoSoft: false, initial: "H", idVerified: false, bioVerified: false, insured: null, google: { rating: 4.8, reviews: 127 }, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }]);
     checkLink(db, dan.id, "company", true, NOW);
     expect(shownTo(db, link)[0].companyYears).toBe(10);
     // And it can be taken back.
@@ -173,8 +173,8 @@ describe("what a customer is shown about whoever a price is from", () => {
     const feed = customerFeed(db, link, NOW);
     expect(feed.jobs[0].options.map((o) => [o.number, o.pricePence, o.trust])).toEqual([
       // The photo's address asks for the blurred copy, and of the name there is one letter.
-      [1, 16800, { photoUrl: `/api/c/${link.token}/prices/${a.id}/photo?v=${NOW}&soft=1`, photoSoft: true, initial: "H", idVerified: true, insured: null, google: { rating: 4.8, reviews: 127 }, facebook: { rating: 4.9, reviews: 61 }, yell: null, companyYears: 10, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }],
-      [2, 12600, { photoUrl: null, photoSoft: false, initial: "D", idVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }],
+      [1, 16800, { photoUrl: `/api/c/${link.token}/prices/${a.id}/photo?v=${NOW}&soft=1`, photoSoft: true, initial: "H", idVerified: true, bioVerified: false, insured: null, google: { rating: 4.8, reviews: 127 }, facebook: { rating: 4.9, reviews: 61 }, yell: null, companyYears: 10, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }],
+      [2, 12600, { photoUrl: null, photoSoft: false, initial: "D", idVerified: false, bioVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: expect.any(String) }],
     ]);
     // Everything that would say who it is stays behind: the names, the links, the ids, the file.
     const text = JSON.stringify(feed);

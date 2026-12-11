@@ -91,7 +91,8 @@ function shape(raw: unknown, env: Env): Checkout {
   };
 }
 
-async function call(env: Env, fetcher: Fetcher, method: "GET" | "POST", path: string, form?: Record<string, string>, idempotencyKey?: string): Promise<unknown> {
+/** One request to Stripe, counted against the day's allowance before it goes. Also used by `biometric.ts`. */
+export async function call(env: Env, fetcher: Fetcher, method: "GET" | "POST", path: string, form?: Record<string, string>, idempotencyKey?: string): Promise<unknown> {
   const key = set(env.STRIPE_SECRET_KEY);
   if (!key) throw new StripeFailed("Card payments aren't connected.");
   // Counted before it is sent, like every other limit here.
@@ -119,7 +120,7 @@ async function call(env: Env, fetcher: Fetcher, method: "GET" | "POST", path: st
   if (!response.ok) {
     // Its words go in the server's log, with anything that looks like a key taken out. The customer is only told it didn't work.
     const said = (await response.text().catch(() => "")).replace(/\b[rsp]k_(live|test)_[A-Za-z0-9*]+/g, "[key]").slice(0, 300);
-    console.error(`[stripe] ${method} ${path.replace(/cs_[A-Za-z0-9_]+/, "cs_…")} answered ${response.status}: ${said}`);
+    console.error(`[stripe] ${method} ${path.replace(/(cs|vs)_[A-Za-z0-9_]+/, "$1_…")} answered ${response.status}: ${said}`);
     throw new StripeFailed(`Stripe answered ${response.status}.`, response.status);
   }
   return response.json().catch(() => null);

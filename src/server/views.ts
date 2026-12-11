@@ -18,6 +18,7 @@ import { firstName } from "@/lib/format";
 import { coolingOffEnds, ukDay } from "@/lib/late";
 import { COOLING_OFF_DAYS, isPayingAs } from "@/lib/terms";
 import type {
+  ProfileNudge,
   ApiJobDTO,
   AdminFeed,
   AdminJob,
@@ -46,10 +47,11 @@ import { haversineMiles } from "./geo";
 import { invoiceDTO, invoicesByJob, invoicesForTradesman, invoiceSums } from "./invoices";
 import { getJob, listJobs, mediaByJob, pendingMedia } from "./jobs";
 import { linkStatus } from "./links";
-import { adminBill, customerBill, paymentsByJob, paymentsForJob } from "./payments";
-import { checksFor, setupOf, trustOf, waitingForSetup } from "./proofs";
+import { adminBill, canPayEarly, customerBill, paymentsByJob, paymentsForJob } from "./payments";
+import { checksFor, linksFor, setupOf, trustOf, waitingForSetup } from "./proofs";
+import { idCheckView } from "./idchecks";
 import { costOf, customerPriceOf, quotesByJob } from "./quotes";
-import { marginPercent, payTerms } from "./settings";
+import { marginPercent, marginsOf, payTerms } from "./settings";
 import { mobileOnFile } from "./signups";
 import { attemptsLeft, bankAdminView, bankView, parseTrades, profileDTO } from "./tradesmen";
 import { visitTextsFor } from "./visits";
@@ -117,10 +119,11 @@ function quoteDTO(row: QuoteRow, job: Pick<JobRow, "scope_version">, tradesman?:
 }
 
 /** The admin's version of a price: who it is from, what they are paid and what the customer is shown. */
-function adminQuoteDTO(row: QuoteRow, job: JobRow, tradesman: TradesmanRef | undefined, margin: number, optionNumber: number): AdminQuoteDTO {
+function adminQuoteDTO(row: QuoteRow, job: JobRow, tradesman: TradesmanRef | undefined, marginOf: (tradesmanId: string) => number, optionNumber: number): AdminQuoteDTO {
+  const margin = marginOf(row.tradesman_id);
   // An accepted price's figure is the record of what was agreed, so it is never filled in from the margin after the fact.
   const customerPricePence = row.status === "accepted" ? row.customer_price_pence : customerPriceOf(row, margin);
-  return { ...quoteDTO(row, job, tradesman), costPence: costOf(row), customerPricePence, customerPriceSet: row.customer_price_pence != null, optionNumber };
+  return { ...quoteDTO(row, job, tradesman), costPence: costOf(row), customerPricePence, customerPriceSet: row.customer_price_pence != null, marginPercent: margin, optionNumber };
 }
 
 /** "Price 1", "Price 2": each price's place in the order they came in, which is what the customer knows it by. */
@@ -173,6 +176,7 @@ export function adminFeed(db: Db, now: number): AdminFeed {
   const quotes = quotesByJob(db, ids);
   const invoices = invoicesByJob(db, ids);
   const margin = marginPercent(db);
+  const marginOf = marginsOf(db);
   const agreements = agreementsByJob(db, ids);
   const payments = paymentsByJob(db, ids);
   const workPhotos = workPhotosByJob(db, ids);
@@ -186,6 +190,11 @@ export function adminFeed(db: Db, now: number): AdminFeed {
   const tokens = new Map<string, string>();
   for (const row of db.prepare("SELECT id, token FROM customer_links").all() as Pick<LinkRow, "id" | "token">[]) {
     tokens.set(row.id, row.token);
+  }
+  // Which of the team's tools posted a job, by its key's name (the admin named the key).
+  const posted = new Map<string, string>();
+  for (const row of db.prepare("SELECT p.job_id, k.name FROM api_posts p JOIN api_keys k ON k.id = p.key_id WHERE p.job_id IS NOT NULL").all() as { job_id: string; name: string }[]) {
+    posted.set(row.job_id, row.name);
   }
 
   return {
@@ -219,11 +228,17 @@ export function adminFeed(db: Db, now: number): AdminFeed {
         approxLat: job.approx_lat,
         approxLng: job.approx_lng,
         source: job.source === "customer" ? "customer" : "admin",
+        origin:
+          job.source === "customer"
+            ? { how: job.link_id ? "link" : "account", keyName: null }
+            : posted.has(job.id)
+              ? { how: "api", keyName: posted.get(job.id) ?? null }
+              : { how: "admin", keyName: null },
         linkId: job.link_id,
         linkToken: job.link_id ? (tokens.get(job.link_id) ?? null) : null,
         isDemo: job.is_demo === 1,
         awardedQuoteId: job.awarded_quote_id,
-        quotes: mine.map((q) => adminQuoteDTO(q, job, tradesmen.get(q.tradesman_id), margin, numbers.get(q.id) ?? 0)),
+        quotes: mine.map((q) => adminQuoteDTO(q, job, tradesmen.get(q.tradesman_id), marginOf, numbers.get(q.id) ?? 0)),
         customerPricePence: job.customer_price_pence,
         showPrices: job.show_prices === 1,
         acceptedBy: job.awarded_quote_id ? (job.accepted_by === "customer" ? "customer" : "admin") : null,
@@ -326,6 +341,24 @@ export function canTradesmanSee(db: Db, tradesmanId: string, job: JobRow): boole
   return Boolean(db.prepare("SELECT 1 FROM quotes WHERE job_id = ? AND tradesman_id = ?").get(job.id, tradesmanId));
 }
 
+/**
+ * What a tradesman hasn't added yet that would make customers trust their prices more:
+ * a Google listing, a Facebook page, their company, their ID, and the purple biometric tick.
+ * Something added and waiting for the admin counts as added.
+ */
+function profileToAdd(db: Db, tradesman: TradesmanRow): ProfileNudge[] {
+  const kinds = new Set(linksFor(db, tradesman.id).map((l) => l.kind));
+  const idSent = tradesman.id_verified_at !== null || ["ready", "part"].includes(idCheckView(db, tradesman).state);
+  const wanted: [ProfileNudge, boolean][] = [
+    ["google", kinds.has("google")],
+    ["facebook", kinds.has("facebook")],
+    ["company", kinds.has("company")],
+    ["id", idSent],
+    ["bio", tradesman.bio_verified_at !== null],
+  ];
+  return wanted.filter(([, done]) => !done).map(([kind]) => kind);
+}
+
 export function tradeFeed(db: Db, tradesman: TradesmanRow, now: number, access: TradeAccess = "pin"): TradeFeed {
   const base = `/api/t/${tradesman.url_key}`;
   const { jobs, mine } = visibleToTradesman(db, tradesman.id);
@@ -357,6 +390,7 @@ export function tradeFeed(db: Db, tradesman: TradesmanRow, now: number, access: 
       // Things the admin said no to, and cover that has run out: either way there is something for them to do again.
       redo: checksFor(db, tradesman, now).filter((check) => check.state === "no" || check.reason !== "").length,
       setup: setupOf(db, tradesman),
+      profileToAdd: profileToAdd(db, tradesman),
     },
     jobs: jobs.map((job): TradeJob => {
       const quote = mine.get(job.id);
@@ -451,8 +485,8 @@ function customerJob(db: Db, job: JobRow, base: string, now: number): CustomerJo
   // What they can go on about whoever a price is from: a face, a tick and four figures. The photo is
   // served from under the price it belongs to, so nothing in its address says whose it is.
   // Until a price is accepted, the photo is a blurred copy and the name is one letter: `soft` says which is wanted.
-  type Face = Pick<TradesmanRow, "id" | "name" | "business_name" | "photo_key" | "photo_updated_at" | "photo_checked_at" | "id_verified_at" | "pl_checked_at" | "pl_expires_on" | "pl_cover_pounds" | "pl_refused_reason">;
-  const face = db.prepare("SELECT id, name, business_name, photo_key, photo_updated_at, photo_checked_at, id_verified_at, pl_checked_at, pl_expires_on, pl_cover_pounds, pl_refused_reason FROM tradesmen WHERE id = ?");
+  type Face = Pick<TradesmanRow, "id" | "name" | "business_name" | "photo_key" | "photo_updated_at" | "photo_checked_at" | "id_verified_at" | "bio_verified_at" | "pl_checked_at" | "pl_expires_on" | "pl_cover_pounds" | "pl_refused_reason">;
+  const face = db.prepare("SELECT id, name, business_name, photo_key, photo_updated_at, photo_checked_at, id_verified_at, bio_verified_at, pl_checked_at, pl_expires_on, pl_cover_pounds, pl_refused_reason FROM tradesmen WHERE id = ?");
   // On an account, a price lives under its job (`/api/my/jobs/<id>/prices/…`); on a link, under the link.
   const priced = base === CUSTOMER_ACCOUNT_BASE ? `${base}/jobs/${job.id}` : base;
   const trust = (quoteId: string, tradesmanId: string, soft: boolean) => {
@@ -460,18 +494,18 @@ function customerJob(db: Db, job: JobRow, base: string, now: number): CustomerJo
     // Their portfolio is under the price's address too, and only photos the admin has passed.
     return who ? trustOf(db, who, who.photo_key ? `${priced}/prices/${quoteId}/photo?v=${who.photo_updated_at ?? 0}${soft ? "&soft=1" : ""}` : null, now, soft, passedIds(db, who.id).map((id) => `${priced}/prices/${quoteId}/portfolio/${id}`), `${priced}/prices/${quoteId}/reviews`) : null;
   };
-  const nobody = { photoUrl: null, photoSoft: false, initial: "", idVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: null };
+  const nobody = { photoUrl: null, photoSoft: false, initial: "", idVerified: false, bioVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: null };
 
   let options: PriceOption[] = [];
   if (showPrices && job.status === "open") {
-    const margin = marginPercent(db);
+    const marginOf = marginsOf(db);
     const numbers = optionNumbers(quotes);
     options = quotes
       .filter((q) => q.status === "submitted")
       .map((q) => ({
         id: q.id,
         number: numbers.get(q.id) ?? 0,
-        pricePence: customerPriceOf(q, margin),
+        pricePence: customerPriceOf(q, marginOf(q.tradesman_id)),
         startDate: q.start_date,
         durationText: withoutContactDetails(q.duration_text),
         includesMaterials: q.includes_materials === 1,
@@ -533,7 +567,7 @@ function customerJob(db: Db, job: JobRow, base: string, now: number): CustomerJo
     terms,
     start: startFor(db, job, "customer", base === CUSTOMER_ACCOUNT_BASE ? `${base}/jobs/${job.id}/calendar` : `${base}/calendar`),
     notBefore: noWorkBefore(job, ukDay(now)),
-    bill: customerBill(job, paymentsForJob(db, job.id), now),
+    bill: customerBill(job, paymentsForJob(db, job.id), now, undefined, canPayEarly(db, job)),
   };
 }
 

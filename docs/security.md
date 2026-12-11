@@ -144,6 +144,11 @@ uploads, a route's access check or [`views.ts`](../src/server/views.ts).
   set up one payment. Turning up at the "paid" address marks nothing as paid: the app asks
   Stripe. Stripe is told the job's reference, the kind of work and the town, and nothing
   about who the customer is.
+- **The purple tick comes only from Stripe.** A biometric check is started from the
+  tradesman's account (a PIN alone, or the admin, can't), done on Stripe's own pages, and
+  given only when the app reads it back from Stripe as verified. Arriving back at the app
+  marks nothing. Stripe is told the tradesman's id and nothing else; the photos stay with
+  Stripe. Starting checks is limited per tradesman and per day, counted before Stripe is asked.
 - **The search boxes can't run up a bill.** Each tradesman gets a dozen searches in ten
   minutes and forty in a day, and no more than 500 lookups go to any one service in a day
   whoever is asking. Anything that costs money per request is counted before the

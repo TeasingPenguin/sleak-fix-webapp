@@ -91,7 +91,8 @@ test("admin makes a link, the customer posts a job with photos, and it lands on 
   await row.click();
   await page.getByTestId("open-info").click();
   const detail = page.getByTestId("job-detail");
-  await expect(detail).toContainText("Posted through their link");
+  await expect(detail.getByTestId("job-origin")).toHaveText("Customer posted");
+  await expect(detail.getByTestId("job-origin")).toHaveAttribute("data-origin", "link");
   await expect(detail).toContainText("Nora Example");
   await expect(detail).toContainText("3 Demo Terrace, FY4 1EZ");
   await expect(detail.getByText("1 / 3")).toBeVisible();

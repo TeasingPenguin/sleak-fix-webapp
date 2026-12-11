@@ -18,6 +18,7 @@ import { AccountDrawer, type AccountTab } from "./account-drawer";
 import { TRADE_TABS } from "./tabs";
 import { TradeJobSection } from "./trade-job-section";
 import { TradesDialog } from "./trades-dialog";
+import { TrustNudgeCard } from "./trust-nudge";
 
 /** A tradesman's map: every open job at its rough location, and somewhere to send a price. */
 export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: string; initialFeed: TradeFeed; /** The job a link was sent about, opened straight away. */ openJobId?: string | null }) {
@@ -27,6 +28,15 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
   const clock = useNow();
   const me = feed?.me ?? initialFeed.me;
   const [account, setAccount] = useState<AccountTab | null>(null);
+  // Back from Stripe's ID check: open their profile, where the result shows (read from Stripe, never from this address).
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("bio") !== "1") return;
+    url.searchParams.delete("bio");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    // Not cleared on unmount: React runs this twice in development, and the second run finds the address already tidied.
+    setTimeout(() => setAccount("profile"), 0);
+  }, []);
   const [editingTrades, setEditingTrades] = useState(false);
   const signedIn = me.access === "account";
 
@@ -122,6 +132,8 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
               <span className="min-w-0 truncate">{me.redo === 1 ? "Your profile: 1 thing to redo" : `Your profile: ${me.redo} things to redo`}</span>
               <span className="ml-auto shrink-0 underline underline-offset-2">{signedIn ? "See what" : me.hasAccount ? "Sign in" : "Make an account"}</span>
             </button>
+          ) : me.profileToAdd.length > 0 ? (
+            <TrustNudgeCard tradesmanId={me.id} missing={me.profileToAdd} onOpen={() => setAccount("profile")} />
           ) : undefined
         }
         myTrades={me.trades}

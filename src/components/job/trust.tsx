@@ -17,6 +17,26 @@ export function IdTick({ verified, className }: { verified: boolean; className?:
   );
 }
 
+/** Purple, for the biometric check: a shield, filled with a white tick once Stripe has matched their ID to a live selfie, and only outlined before. */
+export function BioTick({ verified, className }: { verified: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={cn("size-4 shrink-0", className)} aria-hidden="true" fill={verified ? "#7c3aed" : "none"} stroke="#7c3aed" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.4 7.5 10 4.4-1.6 7.5-5.4 7.5-10v-6L12 2.5Z" />
+      <path d="m8.8 12 2.2 2.2 4.2-4.4" stroke={verified ? "#ffffff" : "#7c3aed"} strokeWidth="2.3" fill="none" />
+    </svg>
+  );
+}
+
+/** The purple tick with its words. */
+export function BioBadge({ verified, className }: { verified: boolean; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[12.5px] font-medium", verified ? "text-[#6d28d9]" : "text-[#7c3aed]/70", className)} data-testid="bio-badge" data-verified={verified}>
+      <BioTick verified={verified} />
+      {verified ? "Biometric ID verified" : "Biometric ID not verified"}
+    </span>
+  );
+}
+
 /** The tick with its words: "ID verified" in blue, or "ID not verified" in grey. */
 export function IdBadge({ verified, className }: { verified: boolean; className?: string }) {
   return (
@@ -140,7 +160,7 @@ const yearsWords = (years: number) => (years < 1 ? "under a year" : years === 1 
 
 /** Whether there is anything at all to show: no photo, no tick and no figures means a new tradesman with an empty profile. */
 export function hasTrust(trust: TrustDTO): boolean {
-  return Boolean(trust.photoUrl || trust.idVerified || trust.insured || trust.google || trust.facebook || trust.yell || trust.companyYears !== null || trust.portfolio.length > 0 || trust.sleak !== null);
+  return Boolean(trust.photoUrl || trust.idVerified || trust.bioVerified || trust.insured || trust.google || trust.facebook || trust.yell || trust.companyYears !== null || trust.portfolio.length > 0 || trust.sleak !== null);
 }
 
 /**
@@ -158,6 +178,8 @@ export function TrustRow({ trust, className, name }: { trust: TrustDTO; classNam
           {/* Their name once the job is theirs; before that, its first letter and nothing else. */}
           {name ? <span className="truncate text-[14px] font-semibold text-zinc-900">{name}</span> : trust.initial ? <HiddenName initial={trust.initial} /> : null}
           <IdBadge verified={trust.idVerified} />
+          {/* Shown to a customer only once it has passed: an empty one beside every new tradesman would say nothing useful. */}
+          {trust.bioVerified && <BioBadge verified />}
         </div>
         {(trust.sleak || trust.insured || trust.google || trust.facebook || trust.yell || trust.companyYears !== null) && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">

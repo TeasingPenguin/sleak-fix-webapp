@@ -8,7 +8,7 @@ import { AppError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { logEvent } from "./events";
 import { newId } from "./ids";
 import { FORGET_WINNER, requireJob } from "./jobs";
-import { marginPercent } from "./settings";
+import { marginsOf } from "./settings";
 
 export function getQuote(db: Db, id: string): QuoteRow | undefined {
   return db.prepare("SELECT * FROM quotes WHERE id = ?").get(id) as QuoteRow | undefined;
@@ -183,7 +183,7 @@ export function setCustomerPrice(db: Db, quoteId: string, pricePence: number | n
   const tradesman = db.prepare("SELECT * FROM tradesmen WHERE id = ?").get(quote.tradesman_id) as TradesmanRow;
   db.transaction(() => {
     db.prepare("UPDATE quotes SET customer_price_pence = ?, updated_at = ? WHERE id = ?").run(pricePence, now, quoteId);
-    const shown = formatPence(pricePence ?? withMargin(costOf(quote), marginPercent(db)));
+    const shown = formatPence(pricePence ?? withMargin(costOf(quote), marginsOf(db)(quote.tradesman_id)));
     logEvent(
       db,
       {
@@ -231,7 +231,7 @@ export function awardQuote(db: Db, jobId: string, quoteId: string, now: number, 
   }
   if (quote.status !== "submitted") throw conflict(byCustomer ? "That price is no longer available." : "That price has been withdrawn.", "quote_withdrawn");
 
-  const offered = customerPriceOf(quote, marginPercent(db));
+  const offered = customerPriceOf(quote, marginsOf(db)(quote.tradesman_id));
   let agreed: number;
   if (agreement.by === "customer") {
     // A customer only ever chooses from what they are shown, at the figure they were shown.

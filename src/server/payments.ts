@@ -9,6 +9,7 @@ import type { CustomerPaymentRow, Db, JobRow } from "./db";
 import { badRequest, conflict, notFound } from "./errors";
 import { logEvent, type Actor } from "./events";
 import { newPaymentId } from "./ids";
+import { customerAgreement } from "./agreements";
 import { getJob, requireJob } from "./jobs";
 import { baseRates, payTerms } from "./settings";
 import { CARD_MAX_PENCE, CARD_MIN_PENCE, cardsConnected, createCheckout, expireCheckout, readCheckout, StripeFailed, KLARNA_MAX_PENCE, KLARNA_MIN_PENCE, type Checkout, type Fetcher } from "./stripe";
@@ -96,6 +97,22 @@ export function billed(job: Pick<JobRow, "status" | "payment_asked_at" | "paymen
   return job.status === "completed" && job.payment_asked_at != null && job.payment_due_on != null && job.customer_price_pence != null;
 }
 
+/**
+ * Whether a customer can pay before being asked (Jordan, 10 December 2026): from the moment they
+ * have accepted the price and agreed the terms themselves, until the work is finished. Nothing is
+ * due yet, so there's no due date and nothing is late; the figure is the one they agreed. A paid
+ * job that is then cancelled is refunded by the admin, in Stripe: nothing here refunds.
+ */
+export function canPayEarly(db: Db, job: JobRow): boolean {
+  // Once it's finished, the admin's ask (or stop) decides, as before.
+  if (job.status !== "awarded" && job.status !== "in_progress") return false;
+  if (job.customer_price_pence == null || job.accepted_at == null || job.legacy_terms === 1 || job.is_demo === 1) return false;
+  return customerAgreement(db, job) !== undefined;
+}
+
+/** Whether there is anything a customer can pay towards: they've been asked, or they can pay early. */
+export const payable = (db: Db, job: JobRow): boolean => billed(job) || canPayEarly(db, job);
+
 /** Whether a card payment can be started for a job at all. Demo jobs can't: the site they sit on takes real money. */
 function cardFor(job: Pick<JobRow, "is_demo">, env: Env): boolean {
   return cardsConnected(env) && job.is_demo !== 1;
@@ -142,24 +159,27 @@ function paymentDTO(row: CustomerPaymentRow): CustomerPaymentDTO {
 }
 
 /** The bill as its customer sees it, or null when they aren't being asked for anything and have paid nothing. */
-export function customerBill(job: JobRow, payments: CustomerPaymentRow[], now: number, env: Env = process.env): CustomerBill | null {
+export function customerBill(job: JobRow, payments: CustomerPaymentRow[], now: number, env: Env = process.env, early = false): CustomerBill | null {
   const sums = sumsOf(job, payments);
   const asked = billed(job);
-  if (!asked && sums.paidPence === 0) return null;
+  // Paying early: what's left of the agreed price can be paid, with no date and nothing late.
+  const open = asked || early;
+  if (!open && sums.paidPence === 0) return null;
   const dueOn = asked ? job.payment_due_on : null;
-  const card = asked && sums.duePence >= CARD_MIN_PENCE && sums.duePence <= CARD_MAX_PENCE && cardFor(job, env);
+  const card = open && sums.duePence >= CARD_MIN_PENCE && sums.duePence <= CARD_MAX_PENCE && cardFor(job, env);
   return {
+    early: !asked && early,
     pricePence: sums.pricePence ?? 0,
     lateFeePence: asked ? sums.lateFeePence : 0,
     paidPence: sums.paidPence,
-    duePence: asked ? sums.duePence : 0,
+    duePence: open ? sums.duePence : 0,
     dueOn,
     overdue: asked && sums.duePence > 0 && dueOn !== null && daysBetween(dueOn, ukDay(now)) > 0,
     dueToday: dueOn === ukDay(now),
     card,
     klarna: card && klarnaFor(job, sums.duePence),
     // Where to send a transfer: only while something is owed, and never on a demo job.
-    transfer: asked && sums.duePence > 0 && job.is_demo !== 1 ? transferDetails(env) : null,
+    transfer: open && sums.duePence > 0 && job.is_demo !== 1 ? transferDetails(env) : null,
     payments: payments.filter((p) => p.status === "paid").map((p) => ({ amountPence: p.amount_pence, paidAt: p.paid_at ?? p.created_at, method: p.method === "card" ? ("card" as const) : ("manual" as const) })),
   };
 }
@@ -256,7 +276,11 @@ export function recordPayment(db: Db, jobId: string, input: { amountPence: numbe
       `INSERT INTO customer_payments (id, job_id, job_ref, method, status, amount_pence, payment_ref, paid_at, is_demo, created_at, updated_at)
        VALUES (?, ?, ?, 'manual', 'paid', ?, ?, ?, ?, ?, ?)`,
     ).run(id, job.id, job.ref, input.amountPence, input.ref.slice(0, 80), input.paidAt, job.is_demo, now, now);
-    logEvent(db, { type: "payment.recorded", actor: "admin", jobId, summary: `You recorded ${formatPence(input.amountPence)} from the customer for ${who(job)}` }, now);
+    // Nothing was being charged (a job put in for the customer and settled off the app): what they paid is the charge.
+    // Never over one a customer agreed to.
+    const setsCharge = job.customer_price_pence == null && job.accepted_at == null;
+    if (setsCharge) db.prepare("UPDATE jobs SET customer_price_pence = ?, updated_at = ? WHERE id = ?").run(input.amountPence, now, jobId);
+    logEvent(db, { type: "payment.recorded", actor: "admin", jobId, summary: `You recorded ${formatPence(input.amountPence)} from the customer for ${who(job)}${setsCharge ? ", which is now what you charge" : ""}` }, now);
   })();
   return getPayment(db, id) as CustomerPaymentRow;
 }
@@ -365,7 +389,7 @@ export async function startCardPayment(db: Db, jobId: string, options: Outside &
 
   const owed = (): number => {
     const job = requireJob(db, jobId);
-    if (!billed(job)) throw conflict("There's nothing to pay on this job at the moment.", "nothing_due");
+    if (!payable(db, job)) throw conflict("There's nothing to pay on this job at the moment.", "nothing_due");
     const due = sumsOf(job, paymentsForJob(db, jobId)).duePence;
     if (due <= 0) throw conflict("This job is paid. Thank you.", "nothing_due");
     if (due < CARD_MIN_PENCE || due > CARD_MAX_PENCE) throw conflict("That amount can't be paid by card. Get in touch and we'll sort out another way.", "card_amount");
@@ -442,7 +466,7 @@ export function syncPaymentsNowAndThen(db: Db, now: number, env: Env = process.e
       const job = payment.job_id ? getJob(db, payment.job_id) : undefined;
       // A payment page for something nobody is being asked to pay any more (the job was reopened, moved back or
       // deleted) is closed, however it came to be left open. If it was paid first, that is written down instead.
-      if (!job || !billed(job)) await closePayment(db, payment, { now, env, fetcher });
+      if (!job || !payable(db, job)) await closePayment(db, payment, { now, env, fetcher });
       else await syncPayment(db, payment.id, { now, env, fetcher });
     }
   })().catch((error) => console.error("[payments] sync failed", error));

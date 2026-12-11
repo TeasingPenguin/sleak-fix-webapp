@@ -96,6 +96,7 @@ export default defineConfig({
         STRIPE_SECRET_KEY: "rk_test_e2e",
         STRIPE_API_URL: `${STUB}/stripe`,
         STRIPE_CHECKOUT_ORIGIN: STUB,
+        STRIPE_VERIFY_ORIGIN: STUB,
         // Videos are kept in a stand-in for R2. R2_ENDPOINT is written into the build (the pages' security policy): keep it the same in tests/attack/run.mjs.
         R2_ENDPOINT: STUB,
         R2_ACCESS_KEY_ID: "e2e-r2-id",

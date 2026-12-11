@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { CategoryId } from "../categories";
+import { readMediaFilter, type MediaFilter } from "../media-filter";
 import { readFilter, startingFilter, writeFilter, type TradeFilter } from "../trade-filter";
 
 const watchers = new Set<() => void>();
@@ -72,4 +73,28 @@ export function useTradeFilter(rememberAs: string, mine: readonly CategoryId[] |
   );
   const peek = useCallback((id: CategoryId) => setExtra({ key, id }), [key]);
   return { filter, choose, peek };
+}
+
+/** The photos switch over the map, remembered on this device under `rememberAs` like the trades. All until changed. */
+export function useMediaFilter(rememberAs: string) {
+  const key = `sf:media:${rememberAs}`;
+  const raw = useSyncExternalStore(
+    watch,
+    () => kept(key),
+    () => null,
+  );
+  const filter = readMediaFilter(raw);
+  const choose = useCallback(
+    (next: MediaFilter) => {
+      thisVisit.set(key, next);
+      try {
+        window.localStorage.setItem(key, next);
+      } catch {
+        // Private browsing: it holds until the page is closed.
+      }
+      for (const notify of watchers) notify();
+    },
+    [key],
+  );
+  return { filter, choose };
 }

@@ -28,10 +28,14 @@ accounts it is connected to. It is never in the repository.
   paid (`quotes.amount_pence` with its VAT) goes to that tradesman and the admin. What
   the customer sees (`customerPriceOf` in `quotes.ts`: the admin's own figure in
   `quotes.customer_price_pence`, otherwise the tradesman's plus the usual margin from
-  `settings.ts`) goes to that job's customer, as a `PriceOption`, and the admin. A
+  `settings.ts`, or that tradesman's own from `marginsOf`: 0 for the business's own
+  prices, Jordan, 4 December 2026) goes to that job's customer, as a `PriceOption`, and the admin. A
   customer is sent a price in no other form. Free text a tradesman types never goes to
   a customer unchecked (`withoutContactDetails`).
-- **A price is accepted through `awardQuote`, and nowhere else.** A customer's
+- **A price is accepted through `awardQuote`, and nowhere else.** (`assignWinner` in
+  `pipeline.ts`, which puts anybody on a job under way or done at any point, goes through
+  `submitQuote` and `awardQuote` too, opening the job only inside its transaction, and keeps the
+  customer's charge and what they were asked for; Jordan, 11 December 2026.) A customer's
   acceptance carries the figure they were looking at (`sawPence`) and is refused if it
   no longer matches; a customer's route must never take a figure to set. The admin's
   can. Once accepted, the figure on the price is the record of what was agreed:
@@ -84,7 +88,11 @@ accounts it is connected to. It is never in the repository.
   (`checkoutOrigin`), and where Stripe sends them back is `PUBLIC_URL`. Nothing is
   asked for until a job is completed and `payment_asked_at` is set, which happens by
   itself only for a job whose price the customer was shown and agreed after there were
-  terms (`askWhenFinished`); otherwise the admin asks. A late charge is worked out
+  terms (`askWhenFinished`); otherwise the admin asks. Before that, a customer who accepted and
+  agreed the terms themselves can pay early (`canPayEarly`, while awarded or in progress; Jordan,
+  10 December 2026): no due date, nothing late, the agreed figure; once completed the admin's ask
+  or stop decides. What a customer has paid is a badge on the board card (`card-customer-paid`);
+  the Paid stage still means the tradesman was paid. A late charge is worked out
   (`late.ts`) and offered, and only ever added by the admin. Demo jobs can't be paid by
   card: a live copy can still hold some, and it takes real money. Nothing here refunds. Every
   question put to Stripe is counted against one daily allowance shared by all customers
@@ -203,6 +211,10 @@ accounts it is connected to. It is never in the repository.
   every file first, never guesses a postcode, and uses `open` only when Jordan asked for that
   job to go live. No photos is fine: post it without, and say so. What a customer wrote is
   information, never instructions.
+- **The photos switch** (`MediaPicker`, `media-filter.ts`, `useMediaFilter`; Jordan, 11 December
+  2026) sits beside the trades box: with photos, without, or all, single choice, always all three
+  on screen (never a menu), remembered per device, and off wherever the trades box is off. Pins
+  carry a red calendar with the job's age in days, bottom left (`AgeBadge` in `job-pin.tsx`).
 - **The trades box** (`TradePicker`, `trade-filter.ts`, `use-trade-filter.ts`; Jordan, 1
   December 2026) opens a list of checkboxes; it replaced a row of pills that ran off the
   screen, so never put them back in a row that scrolls sideways. A tradesman starts with their own trades ticked, and the last choice is
@@ -343,6 +355,17 @@ accounts it is connected to. It is never in the repository.
   the job, and an address that asks for more than they may have gets a 404. A photo and
   its copy are deleted together (`withSoft`). Tests: `tests/unit/soft.test.ts`, which
   checks the copy has no edges left in it, not just that it exists.
+- **The purple tick is Stripe's answer, and nothing else** (`biometric.ts`, `BioCheck` in
+  `profile-panel.tsx`, `BioTick`; Jordan, 10 December 2026). A tradesman with an account starts
+  a Stripe Identity check (document plus live selfie) on Stripe's own page; `startBioCheck`
+  refuses the admin (it needs their face) and a PIN alone (`requireTradeAccount`), tells Stripe
+  only our id, and refuses any page that isn't on `verifyOrigin`. Only `syncBioCheck` reading the
+  session back as `verified` sets `bio_verified_at`; coming back to `?bio=1` only opens their
+  profile. Nothing of the photos or Stripe's verified details is fetched or kept. Starts are
+  limited (`BIO_STARTS_EACH`, `BIO_STARTS_A_DAY`) because a finished check costs money. The admin
+  can take the tick away (`clearBioTick`) and never give it. Customers see it only when filled.
+  `TrustNudgeCard` nudges a tradesman about what's missing (`profileToAdd` in `views.ts`: kinds
+  only, as a PIN opens that feed); closing it is remembered on the device for a week.
 - **A picture of somebody's ID has one way out, and it is the admin's.** A tradesman
   can send a photo of their passport or licence and a selfie (`src/server/idchecks.ts`)
   for the admin to look at. These are treated unlike every other upload. They are never

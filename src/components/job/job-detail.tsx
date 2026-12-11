@@ -87,7 +87,8 @@ export function JobDetail({
             className={cn(expanded ? "h-full w-full" : "h-[max(38dvh,240px)] max-h-[340px] shrink-0 lg:h-auto lg:max-h-none lg:w-[52%]")}
           />
 
-          <div className={cn("lg:min-h-0 lg:flex-1 lg:flex-col", expanded ? "hidden" : "lg:flex")}>
+          {/* min-w-0: without it, any one line in a section that can't wrap widens this column past the window's edge, where it is cut off. */}
+          <div className={cn("lg:min-h-0 lg:min-w-0 lg:flex-1 lg:flex-col", expanded ? "hidden" : "lg:flex")}>
             <div className="scroll-slim lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
               {top && <div className="px-5 pt-5 sm:px-6 lg:pr-14">{top}</div>}
               <header className="px-5 pb-5 pt-5 sm:px-6 lg:pr-14">

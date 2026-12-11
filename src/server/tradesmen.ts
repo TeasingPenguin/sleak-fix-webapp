@@ -112,6 +112,8 @@ export type TradesmanPatch = Partial<{
   trades: CategoryId[];
   notes: string;
   active: boolean;
+  /** `null` goes back to the usual margin. */
+  marginPercent: number | null;
   /** `undefined` leaves the base alone; `null` clears it. */
   base: TradesmanBase;
 }>;
@@ -168,6 +170,10 @@ export function updateTradesman(db: Db, id: string, patch: TradesmanPatch, now: 
     now,
     id,
   );
+  if (patch.marginPercent !== undefined && patch.marginPercent !== row.margin_percent) {
+    db.prepare("UPDATE tradesmen SET margin_percent = ? WHERE id = ?").run(patch.marginPercent, id);
+    logEvent(db, { type: "settings.margin", actor: "admin", tradesmanId: id, summary: patch.marginPercent === null ? `${row.business_name || row.name} went back to the usual margin` : `${row.business_name || row.name} given a margin of their own: ${patch.marginPercent}%` }, now);
+  }
   // Switching someone off also signs them out everywhere, and ends any account they were part-way through making.
   if (patch.active === false && row.active === 1) {
     db.prepare("UPDATE tradesmen SET pin_version = pin_version + 1 WHERE id = ?").run(id);
@@ -483,6 +489,8 @@ export function toTradesmanDTO(row: TradesmanRow, secret: string, extras: Extras
   return {
     id: row.id,
     urlKey: row.url_key,
+    marginPercent: row.margin_percent,
+    bioVerified: row.bio_verified_at !== null,
     name: row.name,
     businessName: row.business_name,
     phone: row.phone,

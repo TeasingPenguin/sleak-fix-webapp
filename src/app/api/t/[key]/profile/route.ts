@@ -1,7 +1,9 @@
 import { db, idChecksRoot } from "@/server/app";
 import { handle, json, requireTradeAccount } from "@/server/http";
 import { sweepIdChecksNowAndThen } from "@/server/idchecks";
+import { syncBioCheck } from "@/server/biometric";
 import { profileView } from "@/server/proofs";
+import { getTradesman } from "@/server/tradesmen";
 
 type Ctx = { params: Promise<{ key: string }> };
 
@@ -11,5 +13,7 @@ export const GET = handle(async (_request, { params }: Ctx) => {
   const { tradesman, via } = await requireTradeAccount(key);
   const now = Date.now();
   sweepIdChecksNowAndThen(db(), idChecksRoot(), now);
-  return json(profileView(db(), tradesman, via, now));
+  // A biometric check still waiting is asked after (no more than every few seconds), so a pass shows without anybody pressing anything.
+  await syncBioCheck(db(), tradesman.id, now);
+  return json(profileView(db(), getTradesman(db(), tradesman.id) ?? tradesman, via, now));
 });

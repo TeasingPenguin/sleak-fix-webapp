@@ -84,6 +84,8 @@ export type AdminQuoteDTO = QuoteDTO & {
   customerPricePence: number | null;
   /** True when the admin set that figure themselves; false while it follows the usual margin. */
   customerPriceSet: boolean;
+  /** The margin this tradesman's prices follow: their own, or the usual one. */
+  marginPercent: number;
   /** The number the customer knows it by: "Price 2". */
   optionNumber: number;
 };
@@ -154,6 +156,8 @@ export type TrustDTO = {
   /** The first letter of their name: all of it that a customer is shown before the job is theirs. Blank when there is no name. */
   initial: string;
   idVerified: boolean;
+  /** Stripe has matched their ID to a live selfie: the purple tick. */
+  bioVerified: boolean;
   /** Public liability insurance the admin has checked and that hasn't run out, with how much it covers in pounds when that is known. Null otherwise. */
   insured: { coverPounds: number | null } | null;
   google: { rating: number | null; reviews: number | null } | null;
@@ -255,6 +259,8 @@ export type TradeProfileView = {
   idVerifiedAt: number | null;
   /** Where the pictures they have sent to have their ID checked have got to. */
   idCheck: IdCheckView;
+  /** Their biometric ID check through Stripe: where it has got to. */
+  bio: BioView;
   insurance: InsuranceView;
   links: TradeLinkDTO[];
   /** Which of them can really be searched. The rest are typed in, for the admin to check. */
@@ -263,6 +269,16 @@ export type TradeProfileView = {
   shown: TrustDTO;
   /** Photos of their work, every one, with whether the admin has passed it. */
   portfolio: PortfolioItem[];
+};
+
+/** A biometric ID check through Stripe: their ID matched to a live selfie. */
+export type BioView = {
+  state: "none" | "started" | "processing" | "verified" | "failed";
+  verifiedAt: number | null;
+  /** Why the last one didn't pass, in plain words. */
+  reason: string | null;
+  /** Whether checks can be started at all on this copy. */
+  available: boolean;
 };
 
 /* ------------------------------ checking somebody's ID ------------------------------ */
@@ -380,6 +396,8 @@ export type VisitTextDTO = {
 };
 
 export type CustomerBill = {
+  /** Paying ahead of being asked: the job isn't finished, so nothing is due yet and nothing can be late. */
+  early: boolean;
   /** What the job comes to. */
   pricePence: number;
   /** A charge for paying late, when one has been added. */
@@ -592,6 +610,12 @@ export type AdminJob = JobCommon & {
   approxLat: number;
   approxLng: number;
   source: "admin" | "customer";
+  /**
+   * How the job got here, which says whether the customer wrote it themselves: through their link,
+   * from their account, typed in by the admin, or posted by one of the team's tools through the API
+   * (with that key's name, such as the one posting jobs from GoHighLevel). Jordan, 11 December 2026.
+   */
+  origin: { how: "link" | "account" | "admin" | "api"; keyName: string | null };
   linkId: string | null;
   /** The customer's tracking link token, when one exists. */
   linkToken: string | null;
@@ -871,6 +895,8 @@ export type CustomerLinkDTO = {
 
 export type TradesmanDTO = {
   id: string;
+  /** A margin of their own (0 for the business's own work); null follows the usual one. */
+  marginPercent: number | null;
   urlKey: string;
   name: string;
   businessName: string;
@@ -902,6 +928,8 @@ export type TradesmanDTO = {
   photoUrl: string | null;
   /** False while a photo they added themselves is waiting for the admin to look at it. */
   photoChecked: boolean;
+  /** The purple tick: Stripe matched their ID to a live selfie. */
+  bioVerified: boolean;
   idVerified: boolean;
   idVerifiedBy: string | null;
   /** Their Google listing, Facebook page and company, checked or not. */
@@ -963,9 +991,14 @@ export type TradeFeed = {
     redo: number;
     /** For somebody who signed themselves up: what they've added, and whether it's enough to see jobs. Null for anyone the admin added. */
     setup: { have: SetupItem[]; needed: number; done: boolean } | null;
+    /** What they could still add to be trusted more, for a gentle nudge: only which kinds, never anything in them. */
+    profileToAdd: ProfileNudge[];
   };
   now: number;
 };
+
+/** Things on a profile that make a customer trust a price more. */
+export type ProfileNudge = "google" | "facebook" | "company" | "id" | "bio";
 
 export type CustomerFeed = {
   role: "customer";

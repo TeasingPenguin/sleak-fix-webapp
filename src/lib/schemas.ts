@@ -308,8 +308,11 @@ export const tradesSchema = tradesmanSchema.pick({ trades: true });
 
 export const tradesmanPatchSchema = tradesmanSchema
   .omit({ slug: true })
-  .extend({ active: z.boolean() })
+  .extend({ active: z.boolean(), marginPercent: z.number("Enter the margin as a number").min(0, "A margin can't be less than nothing").max(MAX_MARGIN_PERCENT, "That margin looks too high").nullable() })
   .partial();
+
+/** A tradesman's biometric ID check: start one, or ask what became of it. */
+export const bioSchema = z.object({ action: z.enum(["start", "check"]) });
 
 export const pinSchema = z.object({
   pin: z.string().regex(/^\d{4}$/, "Enter your 4-digit PIN"),
@@ -583,6 +586,8 @@ export const profileAdminSchema = z.discriminatedUnion("action", [
     seen: z.number().int().min(0).optional(),
   }),
   z.object({ action: z.literal("id"), verified: z.boolean() }),
+  /** Takes the purple tick away. There is no way to give it: only Stripe's answer can. */
+  z.object({ action: z.literal("bio-clear") }),
   z.object({ action: z.literal("photo"), checked: z.boolean() }),
   z.object({ action: z.literal("decide"), what: z.enum(["id", "photo", "insurance", ...LINK_KIND_IDS]), decision: z.enum(["yes", "no", "clear"]), seen: z.number().int().min(0) }),
 ]);

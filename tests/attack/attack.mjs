@@ -951,6 +951,7 @@ const aliceFrom = freshAddress();
     ["GET", `/api/t/${alice.urlKey}/profile/photo`],
     ["PUT", `/api/t/${alice.urlKey}/profile/photo`, picture(jpeg)],
     ["DELETE", `/api/t/${alice.urlKey}/profile/photo`],
+    ["POST", `/api/t/${alice.urlKey}/profile/biometric`, { json: { action: "start" } }],
   ]) {
     const res = await asAlice(method, url, extra ?? {});
     if (res.status !== 403) pinOnly.push(`${method} ${url} -> ${res.status}`);
@@ -973,7 +974,9 @@ const aliceFrom = freshAddress();
     ["PUT", `/api/t/${bob.urlKey}/profile/links/company`, { pick: "12345678" }],
     ["DELETE", `/api/t/${bob.urlKey}/profile/photo`],
     ["PATCH", `/api/t/${bob.urlKey}/profile/links/facebook`, { rating: 5, reviewCount: 999, seen: 0 }],
+    ["POST", `/api/t/${bob.urlKey}/profile/biometric`, { action: "start" }],
     ["GET", `/api/admin/tradesmen/${olga.id}/photo`],
+    ["POST", `/api/admin/tradesmen/${olga.id}/profile`, { action: "bio-clear" }],
     ["POST", `/api/admin/tradesmen/${olga.id}/profile`, { action: "id", verified: true }],
     ["POST", `/api/admin/tradesmen/${olga.id}/profile`, { action: "check", kind: "company", checked: true }],
     ["POST", `/api/admin/tradesmen/${olga.id}/profile`, { action: "figures", kind: "google", rating: 5, reviewCount: 5000 }],
@@ -986,6 +989,16 @@ const aliceFrom = freshAddress();
     if (res.status !== 401) reach.push(`${method} ${url} -> ${res.status}`);
   }
   record("profiles", "a tradesman can't give themselves the ID tick, vouch for their own link or photo, type their own stars, or touch Bob's profile", reach.length === 0, reach.join("; "));
+
+  // 13b2. The purple tick comes only from Stripe's answer: starting a check, coming back, and saying it passed give nothing.
+  {
+    const started = await asOlga("POST", `/api/t/${olga.urlKey}/profile/biometric`, { json: { action: "start", status: "verified", verified: true } });
+    const startedUrl = started.status === 200 ? ((await started.json().catch(() => ({}))).url ?? "") : "";
+    const back = await asOlga("GET", `/t/${olga.urlKey}?bio=1&status=verified&verified=true`);
+    const checked = await asOlga("POST", `/api/t/${olga.urlKey}/profile/biometric`, { json: { action: "check", status: "verified" } });
+    const state = (await checked.json().catch(() => ({}))).bio?.state;
+    record("profiles", "a biometric check started and 'come back from' without Stripe passing it gives no purple tick", started.status === 200 && startedUrl.startsWith(STRIPE) && back.status === 200 && state === "started", `start ${started.status}, back ${back.status}, state ${state}`);
+  }
 
   // 13c. What she adds herself, with figures slipped in beside it.
   const extras = { rating: 5, reviewCount: 9999, foundedOn: "1950-01-01", checked: true, checkedAt: Date.now(), source: "lookup", addedBy: "admin", status: "active", name: "Britain's Best Heating" };
@@ -1509,8 +1522,10 @@ const aliceFrom = freshAddress();
   ].map((r) => r.status);
   record("scope", "once a price is accepted nobody can rewrite what's included, and nobody can write it for somebody else", rewrites.join() === "409,409,401,403", rewrites.join());
 
-  // 15f. What the customer owes. Nothing until the work is done, then the agreed figure and no other.
-  const early = await asPaula("POST", `/api/c/${paula.token}/pay`, { json: {} });
+  // 15f. What the customer owes. They can pay early (Jordan, 10 December 2026), but only ever the agreed figure, in pounds.
+  const early = await asPaula("POST", `/api/c/${paula.token}/pay`, { json: { amountPence: 1, pricePence: 1, currency: "usd" } });
+  const earlyUrl = ((await jsonOf(early)) ?? {}).url;
+  const earlyCheckout = (await stripeOutbox()).checkouts.find((c) => earlyUrl?.endsWith(c.id));
   await asWes("POST", progress, { json: { action: "finish" } });
   const invoiceId = (await feedJob(paula.id)).invoice?.id;
   const invoiceFile = `/api/t/${wes.urlKey}/invoices/${invoiceId}/file`;
@@ -1536,7 +1551,7 @@ const aliceFrom = freshAddress();
   const started = await asPaula("POST", `/api/c/${paula.token}/pay`, { json: { amountPence: 1, pricePence: 1, duePence: 1, amount: 1, currency: "usd", successUrl: "https://evil.example/thanks" }, headers: { "x-forwarded-host": "evil.example", "x-forwarded-proto": "http" } });
   const { url: payUrl, paymentId } = (await jsonOf(started)) ?? {};
   const checkout = (await stripeOutbox()).checkouts.find((c) => payUrl?.endsWith(c.id));
-  record("money", "nothing can be paid before the work is finished, and what is then asked for is the agreed figure in pounds, whatever the request says", early.status === 409 && owed?.duePence === 14000 && started.status === 200 && checkout?.amount_total === 14000 && checkout?.currency === "gbp", `${early.status}, owed ${owed?.duePence}, checkout for ${checkout?.amount_total} ${checkout?.currency}`);
+  record("money", "paying early, and paying once the work is finished, is only ever the agreed figure in pounds, whatever the request says", early.status === 200 && earlyCheckout?.amount_total === 14000 && earlyCheckout?.currency === "gbp" && owed?.duePence === 14000 && started.status === 200 && checkout?.amount_total === 14000 && checkout?.currency === "gbp", `early ${early.status} ${earlyCheckout?.amount_total} ${earlyCheckout?.currency}, owed ${owed?.duePence}, checkout for ${checkout?.amount_total} ${checkout?.currency}`);
   record(
     "money",
     "the payment page only ever sends people back to this site, whatever address the request claims to have come to",

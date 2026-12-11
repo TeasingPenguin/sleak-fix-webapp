@@ -123,7 +123,7 @@ export function CustomerPrice({ quote, job, marginPercent, now, refresh }: { quo
         </span>
       </div>
       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-zinc-500">
-        {quote.customerPriceSet ? "Set by you." : `On your usual margin of ${formatPercent(marginPercent)}.`}
+        {quote.customerPriceSet ? "Set by you." : quote.marginPercent !== marginPercent ? `On their own margin of ${formatPercent(quote.marginPercent)}.` : `On your usual margin of ${formatPercent(marginPercent)}.`}
         {quote.customerPriceSet && editable && (
           <button
             type="button"
@@ -143,7 +143,7 @@ export function CustomerPrice({ quote, job, marginPercent, now, refresh }: { quo
             className="inline-flex items-center gap-1 font-medium text-zinc-700 underline-offset-2 hover:text-zinc-900 hover:underline disabled:opacity-50"
           >
             <RotateCcw className="size-3" />
-            Back to {formatPercent(marginPercent)}
+            Back to {formatPercent(quote.marginPercent)}
           </button>
         )}
       </p>
@@ -298,6 +298,80 @@ function MarginForm({ marginPercent, onClose, onSaved }: { marginPercent: number
           Cancel
         </Button>
         <Button type="submit" variant="primary" loading={busy} data-testid="save-margin">
+          Save
+        </Button>
+      </footer>
+    </form>
+  );
+}
+
+/** A margin of one tradesman's own: none for the business's own work, or anything else. Blank goes back to the usual one. */
+export function TradeMarginDialog({ open, tradesman, usual, onClose, onSaved }: { open: boolean; tradesman: { id: string; name: string; marginPercent: number | null }; usual: number; onClose: () => void; onSaved: () => unknown }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()} title="Their margin" className="sm:max-w-sm" sticky>
+      {open && <TradeMarginForm tradesman={tradesman} usual={usual} onClose={onClose} onSaved={onSaved} />}
+    </Dialog>
+  );
+}
+
+function TradeMarginForm({ tradesman, usual, onClose, onSaved }: { tradesman: { id: string; name: string; marginPercent: number | null }; usual: number; onClose: () => void; onSaved: () => unknown }) {
+  const [text, setText] = useState(tradesman.marginPercent == null ? "" : String(tradesman.marginPercent));
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const blank = text.trim() === "";
+  const typed = /^\d+(\.\d+)?$/.test(text.trim()) ? Number.parseFloat(text.trim()) : null;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (!blank && (typed == null || typed > MAX_MARGIN_PERCENT)) {
+      setError("Enter a percentage, like 0 or 25, or leave it empty");
+      return;
+    }
+    setError(undefined);
+    setBusy(true);
+    try {
+      await api(`/api/admin/tradesmen/${tradesman.id}`, { method: "PATCH", body: { marginPercent: blank ? null : typed } });
+      await onSaved();
+      toast.success(blank ? `${tradesman.name} is on the usual margin` : `${tradesman.name}'s margin set to ${formatPercent(typed ?? 0)}`);
+      onClose();
+    } catch (failure) {
+      toast.error(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shown = blank ? usual : typed;
+  return (
+    <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col" data-testid="trade-margin-dialog">
+      <DialogHeader title="Their margin" subtitle={`What goes on top of ${tradesman.name}'s prices`} />
+      <div className="scroll-slim min-h-0 flex-1 space-y-3.5 overflow-y-auto p-5">
+        <TextField
+          label="Margin"
+          name="tradeMargin"
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder={`Usual (${formatPercent(usual)})`}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setError(undefined);
+          }}
+          error={error}
+          data-testid="trade-margin-input"
+          suffix={<span className="pr-2 text-sm text-zinc-500">%</span>}
+          hint={shown == null ? undefined : `Their £100 is shown to the customer as ${formatPence(withMargin(10000, shown))}.`}
+        />
+        <p className="text-[12.5px] leading-relaxed text-zinc-500">
+          Use 0 for your own work. Leave it empty to follow your usual margin. Their prices on open jobs follow it straight away; prices already agreed, or given a figure by you, don&apos;t move.
+        </p>
+      </div>
+      <footer className="flex shrink-0 justify-end gap-2 border-t border-zinc-100 px-5 py-3.5 pb-safe">
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" loading={busy} data-testid="save-trade-margin">
           Save
         </Button>
       </footer>

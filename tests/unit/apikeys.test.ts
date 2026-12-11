@@ -3,9 +3,10 @@ import { apiGuide } from "@/lib/api-guide";
 import { apiJobSchema } from "@/lib/schemas";
 import { API_LIMITS, apiDraft, assertFewWaiting, createApiKey, findApiKey, jobsPostedBy, listApiKeys, postJob, revokeApiKey } from "@/server/apikeys";
 import type { Db } from "@/server/db";
-import { deleteJob, insertMedia, mediaByJob } from "@/server/jobs";
-import { apiJob } from "@/server/views";
+import { createJob, deleteJob, insertMedia, mediaByJob } from "@/server/jobs";
+import { adminFeed, apiJob } from "@/server/views";
 import { DAY, JOB, makeDb, NOW, SECRET } from "./helpers";
+import { originWords } from "@/lib/origin";
 
 const PLACE = { postcode: "M21 9FU", outcode: "M21", lat: JOB.lat, lng: JOB.lng, town: "Manchester", areaLabel: "Chorlton, Manchester" };
 const input = (over: Record<string, unknown> = {}) => apiJobSchema.parse({ externalId: "ghl:one", title: JOB.title, description: JOB.description, category: "plumbing", postcode: "m219fu", customerName: "Priya Shah", addressLine: "41 Demo Street", customerPhone: "07700 900163", ...over });
@@ -41,6 +42,21 @@ describe("adding a job with a key", () => {
     expect(Object.keys(apiJob(job, "ghl:one", [])).sort()).toEqual(["createdAt", "externalId", "id", "photos", "ref", "status", "title", "videos"]);
     expect(post(db, key, { externalId: "ghl:two", status: "open" }).job.status).toBe("open");
     expect(db.prepare("SELECT summary FROM events WHERE job_id = ?").get(job.id)).toEqual({ summary: expect.stringContaining("Alex added SF-") });
+  });
+
+  it("is told apart on the admin's board from one the admin typed in or the customer posted", () => {
+    const db = makeDb();
+    const key = createApiKey(db, "Claude (T3)", NOW);
+    const { job } = post(db, key);
+    const typed = createJob(db, { ...JOB }, { now: NOW, secret: SECRET, source: "admin" });
+    const origins = new Map(adminFeed(db, NOW).jobs.map((j) => [j.id, j.origin]));
+    expect(origins.get(job.id)).toEqual({ how: "api", keyName: "Claude (T3)" });
+    expect(origins.get(typed.id)).toEqual({ how: "admin", keyName: null });
+    expect(originWords({ how: "api", keyName: "Claude (T3)" })).toMatchObject({ short: "Added by API", customer: false });
+    expect(originWords({ how: "link", keyName: null })).toMatchObject({ short: "Customer posted", customer: true });
+    // Revoking the key doesn't make the job look like the admin's own.
+    revokeApiKey(db, key.id, NOW);
+    expect(adminFeed(db, NOW).jobs.find((j) => j.id === job.id)?.origin.how).toBe("api");
   });
 
   it("never makes a second job from the same thing, even once the first is deleted", () => {

@@ -8,7 +8,7 @@ import useSWR from "swr";
 import { FiguresForm } from "@/components/job/figures-form";
 import { IdProgress } from "@/components/job/id-progress";
 import { InsuranceForm } from "@/components/job/insurance-form";
-import { coverWords, Face, hasTrust, IdBadge, InsuredTick, TrustRow } from "@/components/job/trust";
+import { BioBadge, coverWords, Face, hasTrust, IdBadge, InsuredTick, TrustRow } from "@/components/job/trust";
 import { BRAND } from "@/lib/brand";
 import { LINK_KIND_IDS, LINK_KINDS, LINK_SEARCH, OWN_FIGURES } from "@/lib/categories";
 import { api, ApiFailure, errorMessage } from "@/lib/client/api";
@@ -460,6 +460,85 @@ function IdCheck({ view, base, tradesmanId, onChange, onReviewId }: { view: Trad
 
 /* ----------------------------------- the finders ----------------------------------- */
 
+/**
+ * The purple tick: a biometric ID check on Stripe's own pages, where they photograph their ID and take a live selfie.
+ * Only the tradesman can start it. The admin sees where it has got to, and can only take the tick away.
+ */
+function BioCheck({ view, base, tradesmanId, onChange }: { view: TradeProfileView; base: string; tradesmanId: string; onChange: (next: TradeProfileView) => void }) {
+  const [busy, setBusy] = useState(false);
+  const admin = view.viewer === "admin";
+  const bio = view.bio;
+  const verified = bio.state === "verified";
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const { url } = await api<{ url: string }>(`${base}/profile/biometric`, { body: { action: "start" } });
+      window.location.assign(url);
+    } catch (error) {
+      toast.error(errorMessage(error));
+      setBusy(false);
+    }
+  };
+  const clear = async () => {
+    setBusy(true);
+    try {
+      onChange(await api<TradeProfileView>(`/api/admin/tradesmen/${tradesmanId}/profile`, { body: { action: "bio-clear" } }));
+      toast.success("Purple tick taken away");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const words = verified
+    ? admin
+      ? `Stripe matched their ID to a live selfie on ${formatDate(bio.verifiedAt ?? 0)}. Customers see the purple tick on their prices.`
+      : "Stripe matched your ID to a live selfie. Customers see this purple tick next to your prices."
+    : bio.state === "processing"
+      ? "Stripe is checking the photos. This usually takes a minute or two, and this page will update by itself."
+      : bio.state === "started"
+        ? admin
+          ? "They've started a check on Stripe's page and haven't finished it yet."
+          : "You started a check and haven't finished it. Start again to get a fresh page."
+        : bio.state === "failed"
+          ? (bio.reason ?? "The last check didn't pass.")
+          : admin
+            ? "They can verify themselves from their Profile: a photo of their passport, driving licence or ID card, and a live selfie, on Stripe's own page."
+            : "Take a photo of your passport, driving licence or ID card and a live selfie, on Stripe's secure page. It takes about two minutes. Customers then see a purple tick next to your prices.";
+
+  return (
+    <div className={card} data-testid="profile-bio" data-state={bio.state}>
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <BioBadge verified={verified} className="text-[14px]" />
+        </div>
+        {bio.state === "processing" && <Spinner className="size-4 text-[#7c3aed]" />}
+        {admin && verified && (
+          <Button variant="ghost" size="sm" className="h-9 shrink-0" loading={busy} onClick={() => void clear()} data-testid="bio-clear">
+            Remove the tick
+          </Button>
+        )}
+      </div>
+      <p className={cn("mt-1 text-[12.5px] leading-relaxed", bio.state === "failed" ? "text-red-700" : "text-zinc-500")}>{words}</p>
+      {!admin && !verified && bio.state !== "processing" && (
+        <div className="mt-3">
+          {bio.available ? (
+            <Button variant="primary" className="!bg-[#7c3aed] hover:!bg-[#6d28d9] !text-white" loading={busy} onClick={() => void start()} data-testid="bio-start">
+              <ShieldCheck className="size-4" />
+              {bio.state === "none" ? "Verify with Stripe" : "Try again"}
+            </Button>
+          ) : (
+            <p className="text-[12.5px] text-zinc-500">Biometric checks aren&apos;t switched on yet.</p>
+          )}
+          <p className="mt-2 text-[11.5px] leading-relaxed text-zinc-400">Stripe keeps the photos, not {BRAND.company}. We&apos;re only told whether it passed.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Finder({ kind, view, base, tradesmanId, onChange }: { kind: LinkKind; view: TradeProfileView; base: string; tradesmanId: string; onChange: (next: TradeProfileView) => void }) {
   const link = view.links.find((l) => l.kind === kind);
   const searchable = view.canSearch[kind];
@@ -792,7 +871,11 @@ export function ProfilePanel({
   /** For the admin: opens the two pictures this tradesman has sent to have their ID checked. */
   onReviewId?: () => void;
 }) {
-  const query = useSWR<TradeProfileView, ApiFailure>(`${base}/profile`, (url: string) => api(url), { revalidateOnFocus: false });
+  const query = useSWR<TradeProfileView, ApiFailure>(`${base}/profile`, (url: string) => api(url), {
+    revalidateOnFocus: false,
+    // While Stripe is looking at a biometric check, ask again every few seconds so the tick appears by itself.
+    refreshInterval: (data) => (data?.bio.state === "processing" ? 5000 : 0),
+  });
   const view = query.data;
   const change = (next: TradeProfileView) => {
     void query.mutate(next, { revalidate: false });
@@ -826,6 +909,7 @@ export function ProfilePanel({
       </div>
       <Photo view={view} base={base} tradesmanId={tradesmanId} onChange={change} />
       <Portfolio view={view} base={base} tradesmanId={tradesmanId} onChange={change} />
+      <BioCheck view={view} base={base} tradesmanId={tradesmanId} onChange={change} />
       <IdCheck view={view} base={base} tradesmanId={tradesmanId} onChange={change} onReviewId={onReviewId} />
       <Insurance view={view} base={base} onChange={change} />
       {LINK_KIND_IDS.map((kind) => (

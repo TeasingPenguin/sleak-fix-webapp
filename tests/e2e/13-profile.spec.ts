@@ -59,10 +59,19 @@ test("a tradesman finds their own Google listing and company, pastes their Faceb
   test.setTimeout(150_000);
   const trade = await createTradesman(admin, "Polly Proof", "Proof Plumbing", { phone: "07700 900310" });
   const { page, context } = await unlocked(browser, trade);
+  // A gentle nudge lists what would make customers trust them more; the cross puts it away on this device.
+  const nudge = page.getByTestId("trust-nudge");
+  await expect(nudge).toHaveAttribute("data-missing", "google facebook company id bio");
+  await nudge.getByTestId("trust-nudge-close").click();
+  await expect(nudge).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("trade-name")).toBeVisible();
+  await expect(nudge).toHaveCount(0);
 
   // A PIN by itself doesn't open the profile: it sits behind their account, like their bank details.
   expect((await context.request.get(`/api/t/${trade.urlKey}/profile`)).status()).toBe(403);
   expect((await context.request.get(`/api/t/${trade.urlKey}/profile/find?kind=google&q=Proof`)).status()).toBe(403);
+  expect((await context.request.post(`/api/t/${trade.urlKey}/profile/biometric`, { data: { action: "start" } })).status()).toBe(403);
 
   await createTradeAccount(page, admin, "polly@proof.example", "07700 900310");
   const drawer = page.getByTestId("account-drawer");
@@ -173,7 +182,7 @@ test("a tradesman finds their own Google listing and company, pastes their Faceb
   await a.getByTestId("open-links").click();
   await a.getByTestId("tab-tradesmen").click();
   const card = a.locator(`[data-testid="tradesman-card"][data-key="${trade.urlKey}"]`);
-  await expect(card.getByTestId("links-to-check")).toHaveText("Photo, Google, Facebook and Company to check");
+  await expect(card.getByTestId("links-to-check")).toHaveText("Photo, Google, Facebook and Company to check", { timeout: 20_000 });
   await expect(card.getByTestId("id-status")).toHaveAttribute("data-value", "no");
   await expect(card.getByTestId("face").first()).toHaveAttribute("data-photo", "true");
 
@@ -259,6 +268,30 @@ test("a tradesman finds their own Google listing and company, pastes their Faceb
   await expect(panel.getByTestId("profile-photo")).toHaveAttribute("data-checked", "false");
   await expect(shown.getByTestId("face")).toHaveAttribute("data-photo", "false");
   await expect(card.getByTestId("links-to-check")).toHaveText("Photo and Google to check", { timeout: 20_000 });
+
+  // The purple tick: a biometric check on Stripe's page (here its stand-in). Coming back says nothing by itself;
+  // the app asks Stripe, and only a pass gives the tick.
+  const bio = panel.getByTestId("profile-bio");
+  await expect(bio.getByTestId("bio-badge")).toHaveText("Biometric ID not verified");
+  await expect(card.getByTestId("bio-status")).toHaveAttribute("data-value", "no");
+  await bio.getByTestId("bio-start").click();
+  await page.getByTestId("stub-verify-fail").click();
+  await expect(page).toHaveURL(new RegExp(`/t/${trade.urlKey}$`));
+  await expect(bio).toHaveAttribute("data-state", "failed");
+  await expect(bio).toContainText("selfie didn't match");
+  await expect(shown.getByTestId("bio-badge")).toHaveCount(0);
+  // Pretending to be back from a pass changes nothing either.
+  await page.goto(`/t/${trade.urlKey}?bio=1`);
+  await expect(bio).toHaveAttribute("data-state", "failed");
+  await bio.getByTestId("bio-start").click();
+  await page.getByTestId("stub-verify-pass").click();
+  await expect(bio).toHaveAttribute("data-state", "verified");
+  await expect(bio.getByTestId("bio-badge")).toHaveText("Biometric ID verified");
+  await expect(shown.getByTestId("bio-badge")).toHaveText("Biometric ID verified");
+  expect((await context.request.post(`/api/t/${trade.urlKey}/profile/biometric`, { data: { action: "start" } })).status()).toBe(409);
+  // The admin sees it on the card, and can take it away but never give it.
+  await expect(card.getByTestId("bio-status")).toHaveAttribute("data-value", "yes", { timeout: 20_000 });
+  expect((await admin.post(`/api/t/${trade.urlKey}/profile/biometric`, { data: { action: "start" } })).status()).toBe(403);
   await context.close();
 });
 

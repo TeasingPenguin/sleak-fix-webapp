@@ -15,7 +15,9 @@ import { plural } from "@/lib/format";
 import type { JobDTO } from "@/lib/types";
 import { Segmented } from "../ui/segmented";
 import { Tooltip } from "../ui/tooltip";
-import { useTradeFilter } from "@/lib/client/use-trade-filter";
+import { useMediaFilter, useTradeFilter } from "@/lib/client/use-trade-filter";
+import { matchesMedia, MEDIA_FILTERS } from "@/lib/media-filter";
+import { MediaPicker } from "./media-picker";
 import { ALL_TRADES, isAll } from "@/lib/trade-filter";
 import { EmptyList, JobRow, ListSkeleton } from "./job-list";
 import { TradePicker } from "./trade-picker";
@@ -142,6 +144,7 @@ export function MapStage({
   // The jobs ticked while choosing several. Null when not.
   const [ticks, setTicks] = useState<string[] | null>(null);
   const trades = useTradeFilter(rememberAs, myTrades);
+  const media = useMediaFilter(rememberAs);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -166,15 +169,18 @@ export function MapStage({
 
   // With the trades box out of sight, nothing may be hidden by them.
   const tradesOn = chips && !tab.everyTrade ? trades.filter : ALL_TRADES;
+  // The photos switch sits beside it, and goes with it.
+  const mediaOn = chips && !tab.everyTrade ? media.filter : "all";
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return inTab.filter((job) => {
       if (!tradesOn.includes(job.category)) return false;
+      if (!matchesMedia(job, mediaOn)) return false;
       if (!q) return true;
       const haystack = `${job.title} ${job.ref} ${job.areaLabel} ${job.town} ${job.outcode} ${job.description} ${searchText?.(job) ?? ""}`.toLowerCase();
       return q.split(/\s+/).every((word) => haystack.includes(word));
     });
-  }, [inTab, tradesOn, query, searchText]);
+  }, [inTab, tradesOn, mediaOn, query, searchText]);
 
   // Only ever what can be seen in the list: one hidden by a search, a tab or the trades box is never acted on.
   const choosing = bulk && ticks !== null;
@@ -206,6 +212,8 @@ export function MapStage({
       });
       const target = all.find((j) => j.id === id);
       if (target) trades.peek(target.category);
+      // Taken to a job the photos switch hides: show them all, or it would be nowhere to be seen.
+      if (target && !matchesMedia(target, media.filter)) media.choose("all");
       setQuery("");
       select(id);
     },
@@ -230,21 +238,22 @@ export function MapStage({
       {loading ? (
         <ListSkeleton />
       ) : visible.length === 0 ? (
-        query || (!isAll(tradesOn) && inTab.length > 0) ? (
+        query || ((!isAll(tradesOn) || mediaOn !== "all") && inTab.length > 0) ? (
           <EmptyList
             icon={<SearchX className="size-5" />}
-            title={query ? "Nothing matches" : "No jobs for the trades ticked"}
-            body={query ? "Try a different search or clear the filters." : "Press Select trades over the map to tick more, or show them all."}
+            title={query ? "Nothing matches" : !isAll(tradesOn) ? "No jobs for the trades ticked" : MEDIA_FILTERS[mediaOn].empty}
+            body={query ? "Try a different search or clear the filters." : !isAll(tradesOn) ? "Press Select trades over the map to tick more, or show them all." : "Press All over the map to see every job."}
             action={
               <button
                 type="button"
                 onClick={() => {
                   setQuery("");
                   if (!isAll(tradesOn)) trades.choose(ALL_TRADES);
+                  if (mediaOn !== "all") media.choose("all");
                 }}
                 className="rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-zinc-800"
               >
-                {query ? "Clear filters" : "Show all trades"}
+                {query ? "Clear filters" : !isAll(tradesOn) ? "Show all trades" : "Show all jobs"}
               </button>
             }
           />
@@ -377,7 +386,12 @@ export function MapStage({
             className="pointer-events-none absolute right-2 z-10 transition-[left] duration-300 ease-out lg:right-3"
             style={{ top: (isDesktop ? TOP : 68) + (banner ? (isDesktop ? 44 : 40) : 0), left: isDesktop ? (showPanel ? PANEL_WIDTH + 24 : 68) : 8 }}
           >
-            {listNote ?? <TradePicker jobs={inTab} value={trades.filter} onChange={trades.choose} myTrades={myTrades} className="pointer-events-auto" />}
+            {listNote ?? (
+              <div className="flex flex-wrap items-center gap-2">
+                <TradePicker jobs={inTab} value={trades.filter} onChange={trades.choose} myTrades={myTrades} className="pointer-events-auto" />
+                <MediaPicker value={media.filter} onChange={media.choose} className="pointer-events-auto" />
+              </div>
+            )}
           </div>
         )}
 

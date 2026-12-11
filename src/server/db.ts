@@ -705,7 +705,35 @@ const MIGRATIONS: string[] = [
   ALTER TABLE signups ADD COLUMN extra TEXT;
   ALTER TABLE tradesmen ADD COLUMN self_joined_at INTEGER;
   `,
+  /* A margin of a tradesman's own, over the usual one (Jordan, 4 December 2026). Null follows the usual margin. */ `
+  ALTER TABLE tradesmen ADD COLUMN margin_percent REAL;
+  `,
+  /* A biometric ID check through Stripe Identity (Jordan, 10 December 2026): a photo of their ID matched to a live selfie, done on Stripe's own pages. Only the outcome is kept here; Stripe keeps the pictures. */ `
+  ALTER TABLE tradesmen ADD COLUMN bio_verified_at INTEGER;
+  CREATE TABLE bio_checks (
+    id            TEXT PRIMARY KEY,
+    tradesman_id  TEXT NOT NULL REFERENCES tradesmen(id) ON DELETE CASCADE,
+    session_id    TEXT NOT NULL UNIQUE,
+    status        TEXT NOT NULL,
+    error         TEXT,
+    created_at    INTEGER NOT NULL,
+    checked_at    INTEGER NOT NULL
+  );
+  CREATE INDEX bio_checks_by_tradesman ON bio_checks(tradesman_id, created_at);
+  `,
 ];
+
+export type BioCheckRow = {
+  id: string;
+  tradesman_id: string;
+  session_id: string;
+  /** Stripe's word for it: requires_input, processing, verified or canceled. */
+  status: string;
+  /** Stripe's code for why it didn't pass, when it didn't. */
+  error: string | null;
+  created_at: number;
+  checked_at: number;
+};
 
 export type CancelRequestRow = {
   id: string;
@@ -977,6 +1005,10 @@ export type TradesmanRow = {
   pl_refused_reason: string;
   /** Set when they signed themselves up from the home page rather than being added by the admin. */
   self_joined_at: number | null;
+  /** Their own margin; null follows the usual one. */
+  margin_percent: number | null;
+  /** When Stripe confirmed their ID matched a live selfie; null if it hasn't. */
+  bio_verified_at: number | null;
 };
 
 export type IdCheckRow = {

@@ -248,7 +248,7 @@ describe("a customer's account", () => {
     const { account } = await customerAccount(db);
     const job = submitJobViaAccount(db, account, { ...CUSTOMER_INPUT, title: "Radiator not heating" }, NOW, SECRET);
     expect(getJob(db, job.id)).toMatchObject({ status: "open", source: "customer", customer_account_id: account.id, link_id: null, is_demo: 0 });
-    expect(adminFeed(db, NOW).jobs.find((j) => j.id === job.id)).toMatchObject({ customerAccountId: account.id, source: "customer" });
+    expect(adminFeed(db, NOW).jobs.find((j) => j.id === job.id)).toMatchObject({ customerAccountId: account.id, source: "customer", origin: { how: "account", keyName: null } });
   });
 
   it("serves its photos from the account's own address, not a link's", async () => {

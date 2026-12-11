@@ -5,13 +5,13 @@ import { listEvents } from "@/server/events";
 import { resetLimits } from "@/server/guard";
 import { requireJob, setJobStatus, updateJob } from "@/server/jobs";
 import { getLink } from "@/server/links";
-import { adminBill, askForPayment, askGapMs, billed, closeOpenCard, customerBill, getPayment, paymentsForJob, recordPayment, setLateFee, startCardPayment, stopAsking, sumsOf, suggestedLateFee, syncPayment, syncPaymentsNowAndThen, undoPayment } from "@/server/payments";
+import { adminBill, askForPayment, askGapMs, billed, canPayEarly, closeOpenCard, customerBill, getPayment, paymentsForJob, recordPayment, setLateFee, startCardPayment, stopAsking, sumsOf, suggestedLateFee, syncPayment, syncPaymentsNowAndThen, undoPayment } from "@/server/payments";
 import { confirmJob, finishJob, handBackJob, moveJob } from "@/server/pipeline";
 import { awardQuote } from "@/server/quotes";
 import { payTerms, setPayTerms } from "@/server/settings";
 import { cardsConnected, type Fetcher } from "@/server/stripe";
 import { adminFeed, customerLinkState, tradeFeed } from "@/server/views";
-import { ACCEPTED, addQuote, addTradesman, BOOKED, DAY, makeDb as freshDb, NOW, SECRET, SIGNER, usedLink } from "./helpers";
+import { ACCEPTED, addJob, addQuote, addTradesman, BOOKED, DAY, makeDb as freshDb, NOW, SECRET, SIGNER, usedLink } from "./helpers";
 
 // What a customer owes the business and what has come in. The customer pays the business; the business
 // pays the tradesman. Nothing is asked for until the work is finished, and a card payment only ever
@@ -84,10 +84,10 @@ describe("asking a customer to pay", () => {
     const { job } = finished(db);
     expect(job).toMatchObject({ status: "completed", payment_asked_at: NOW, payment_due_on: "2026-12-04" });
     expect(billed(job)).toBe(true);
-    expect(bill(db, job)).toEqual({ pricePence: 13_300, lateFeePence: 0, paidPence: 0, duePence: 13_300, dueOn: "2026-12-04", overdue: false, dueToday: false, card: true, klarna: true, transfer: null, payments: [] });
+    expect(bill(db, job)).toEqual({ early: false, pricePence: 13_300, lateFeePence: 0, paidPence: 0, duePence: 13_300, dueOn: "2026-12-04", overdue: false, dueToday: false, card: true, klarna: true, transfer: null, payments: [] });
   });
 
-  it("is not there at all before the work is finished", () => {
+  it("isn't asked for before the work is finished, though they can pay early if they like", () => {
     const db = makeDb();
     const { link, job } = usedLink(db);
     const dan = addTradesman(db).row;
@@ -95,7 +95,7 @@ describe("asking a customer to pay", () => {
     acceptWithTerms(db, job.id, quote.id, 13_300, ACCEPTED, SIGNER, NOW);
     expect(bill(db, job)).toBeNull();
     const state = customerLinkState(db, getLink(db, link.id)!, NOW);
-    expect(state.status === "used" && state.job.bill).toBeNull();
+    expect(state.status === "used" && state.job.bill).toMatchObject({ early: true, duePence: 13_300, dueOn: null, overdue: false });
     expect(() => askForPayment(db, job.id, NOW)).toThrowError(expect.objectContaining({ code: "not_finished" }));
   });
 
@@ -561,13 +561,13 @@ describe("who is sent the money side", () => {
 });
 
 describe("a payment page left open for something no longer owed", () => {
-  it("is closed the next time payments are looked at: the job was moved back, or deleted", async () => {
-    for (const undo of ["moved back", "deleted"] as const) {
+  it("is closed the next time payments are looked at: the job was cancelled, or deleted", async () => {
+    for (const undo of ["cancelled", "deleted"] as const) {
       const db = makeDb();
       const { job } = finished(db);
       const wire = stripe();
       const { paymentId } = await start(db, job, wire);
-      if (undo === "moved back") moveJob(db, job.id, "in_progress", { now: NOW + 1000 });
+      if (undo === "cancelled") moveJob(db, job.id, "archived", { now: NOW + 1000 });
       else db.prepare("DELETE FROM jobs WHERE id = ?").run(job.id);
       expect(getPayment(db, paymentId)?.status, undo).toBe("open");
       syncPaymentsNowAndThen(db, NOW + 60_000, ENV, wire.fetcher);
@@ -618,5 +618,62 @@ describe("asking the payment service", () => {
     wire.pay("cs_test_00000001");
     await ask(NOW + 102 * 60_000);
     expect(getPayment(db, paymentId)?.status).toBe("paid");
+  });
+});
+
+describe("paying early, from acceptance", () => {
+  /** A job the customer has accepted themselves, not yet started or finished. */
+  function accepted(db: Db) {
+    const { link, job } = usedLink(db);
+    const dan = addTradesman(db).row;
+    const quote = addQuote(db, job, dan);
+    acceptWithTerms(db, job.id, quote.id, 13_300, ACCEPTED, SIGNER, NOW);
+    return { link, dan, job: requireJob(db, job.id) };
+  }
+
+  it("offers the agreed figure with no date and nothing late, and takes a card payment for it", async () => {
+    const db = makeDb();
+    const { job } = accepted(db);
+    expect(canPayEarly(db, job)).toBe(true);
+    const early = customerBill(requireJob(db, job.id), paymentsForJob(db, job.id), NOW, ENV, true);
+    expect(early).toMatchObject({ early: true, duePence: 13_300, dueOn: null, overdue: false, card: true });
+    const wire = stripe();
+    const { paymentId } = await start(db, job, wire);
+    wire.pay("cs_test_00000001");
+    await syncPayment(db, paymentId, { now: NOW + 1000, env: ENV, fetcher: wire.fetcher, force: true });
+    expect(getPayment(db, paymentId)?.status).toBe("paid");
+    // The admin sees it, and finishing the job later asks for nothing more.
+    expect(adminFeed(db, NOW).jobs[0].bill).toMatchObject({ paidPence: 13_300, duePence: 0 });
+  });
+
+  it("isn't offered on a job the admin accepted for them until they've agreed the terms themselves", () => {
+    const db = makeDb();
+    const { job } = usedLink(db);
+    const dan = addTradesman(db).row;
+    const quote = addQuote(db, job, dan);
+    awardQuote(db, job.id, quote.id, NOW);
+    expect(canPayEarly(db, requireJob(db, job.id))).toBe(false);
+  });
+
+  it("gives way to the admin once the job is finished: stopping asking takes the button away", async () => {
+    const db = makeDb();
+    const { job } = finished(db);
+    stopAsking(db, job.id, NOW);
+    expect(canPayEarly(db, requireJob(db, job.id))).toBe(false);
+    await expect(start(db, job, stripe())).rejects.toMatchObject({ code: "nothing_due" });
+  });
+});
+
+describe("marking a job paid by hand", () => {
+  it("makes what was paid the charge when nothing was being charged, and never changes an agreed one", () => {
+    const db = freshDb();
+    const job = addJob(db);
+    setJobStatus(db, job.id, "completed", NOW);
+    recordPayment(db, job.id, { amountPence: 12_000, paidAt: NOW, ref: "Marked as paid" }, NOW);
+    expect(requireJob(db, job.id).customer_price_pence).toBe(12_000);
+    expect(adminBill(db, requireJob(db, job.id), paymentsForJob(db, job.id), NOW)).toMatchObject({ pricePence: 12_000, paidPence: 12_000, duePence: 0 });
+    // A second payment adds to what was paid; the charge stays.
+    recordPayment(db, job.id, { amountPence: 500, paidAt: NOW, ref: "" }, NOW);
+    expect(requireJob(db, job.id).customer_price_pence).toBe(12_000);
   });
 });

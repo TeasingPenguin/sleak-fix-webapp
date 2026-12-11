@@ -117,14 +117,14 @@ export function BillSection({ job, pending, run }: { job: AdminJob; pending: str
             </p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-600" data-testid="bill-admin-when">
               {bill.pricePence === null
-                ? "Say what you're charging under Money, and the customer can be asked for it."
+                ? "Say what you're charging under Money, and the customer can be asked for it. Or record what they paid, and that becomes the charge."
                 : bill.asked && bill.dueOn
                   ? bill.duePence === 0
                     ? "Nothing left to pay."
                     : `Their page asks for it${bill.card ? ", with a button to pay online" : ""}. Due ${formatIsoDay(bill.dueOn)}.`
                   : finished
                     ? "The customer isn't being asked to pay for this one here."
-                    : "The customer is asked to pay when the job is completed."}
+                    : "They can pay early from their page once they've accepted, and are asked to when the job is completed."}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -135,6 +135,21 @@ export function BillSection({ job, pending, run }: { job: AdminJob; pending: str
               </Button>
             )}
             {bill.pricePence !== null && bill.duePence > 0 && (
+              // Everything still owed, paid today some other way: one press (Jordan, 11 December 2026). Record a payment is for part, or another day.
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-9"
+                loading={pending === "bill:record"}
+                onClick={() => void act("record", { action: "record", amountPence: bill.duePence, paidOn: todayIso(Date.now()), ref: "Marked as paid" }, `Marked as paid: ${formatPence(bill.duePence)}`)}
+                data-testid="bill-mark-paid"
+              >
+                <Check className="size-3.5" />
+                Mark as paid
+              </Button>
+            )}
+            {(bill.pricePence === null || bill.duePence > 0) && (
+              // With no charge set yet, what they paid becomes the charge (recordPayment).
               <Button variant="secondary" size="sm" className="h-9" onClick={() => setRecording((now) => !now)} data-testid="bill-record">
                 <Banknote className="size-3.5" />
                 Record a payment
@@ -179,9 +194,10 @@ export function BillSection({ job, pending, run }: { job: AdminJob; pending: str
           <ul className="mt-3 space-y-1.5 border-t border-zinc-900/5 pt-3" data-testid="bill-payments">
             {paid.map((payment) => (
               <li key={payment.id} className="flex items-center justify-between gap-3 text-[12.5px] text-zinc-700" data-method={payment.method}>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {payment.method === "card" ? <CreditCard className="size-3.5 shrink-0 text-zinc-400" /> : <Banknote className="size-3.5 shrink-0 text-zinc-400" />}
-                  <span className="truncate">
+                <span className="flex min-w-0 items-start gap-1.5">
+                  {payment.method === "card" ? <CreditCard className="mt-0.5 size-3.5 shrink-0 text-zinc-400" /> : <Banknote className="mt-0.5 size-3.5 shrink-0 text-zinc-400" />}
+                  {/* Wraps rather than cutting off: a long reference on one line once pushed the whole job window past its edge. */}
+                  <span className="min-w-0 break-words">
                     <span className="font-medium tabular-nums text-zinc-900">{formatPence(payment.amountPence)}</span> {payment.method === "card" ? "online" : "recorded by you"}
                     {payment.paidAt ? ` · ${formatDate(payment.paidAt)}` : ""}
                     {payment.ref ? ` · ${payment.ref}` : ""}

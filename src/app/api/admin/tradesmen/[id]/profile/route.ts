@@ -5,6 +5,7 @@ import { handle, json, readJson, requireAdmin } from "@/server/http";
 import { clearIdCheck, deleteIdFiles } from "@/server/idchecks";
 import { checkLink, checkPhoto, decideProof, profileView, setFigures, setIdVerified } from "@/server/proofs";
 import { getTradesman } from "@/server/tradesmen";
+import { clearBioTick } from "@/server/biometric";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -26,6 +27,7 @@ export const POST = handle(async (request, { params }: Ctx) => {
   else if (input.action === "check") checkLink(db(), id, input.kind, input.checked, now);
   else if (input.action === "figures") setFigures(db(), id, input.kind, { rating: input.rating, reviewCount: input.reviewCount, foundedOn: input.foundedOn }, now, input.seen);
   else if (input.action === "photo") checkPhoto(db(), id, input.checked, now);
+  else if (input.action === "bio-clear") clearBioTick(db(), tradesman, now);
   else {
     setIdVerified(db(), tradesman, input.verified, "admin", now);
     // Ticked because the admin has seen their ID some other way: anything they sent in for checking isn't needed now.

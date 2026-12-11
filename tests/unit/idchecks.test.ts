@@ -388,7 +388,7 @@ describe("nobody else is told anything", () => {
     expect(trustOf(db, fresh(db, dan.id), null, NOW).idVerified).toBe(false);
 
     await deleteIdFiles(root, decideIdCheck(db, fresh(db, dan.id), { verify: true }, NOW));
-    expect(trustOf(db, fresh(db, dan.id), null, NOW)).toEqual({ photoUrl: null, photoSoft: false, initial: "H", idVerified: true, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: null });
+    expect(trustOf(db, fresh(db, dan.id), null, NOW)).toEqual({ photoUrl: null, photoSoft: false, initial: "H", idVerified: true, bioVerified: false, insured: null, google: null, facebook: null, yell: null, companyYears: null, portfolio: [], sleak: null, reviewsUrl: null });
   });
 });
 

@@ -125,6 +125,8 @@ const STRIPE_KEY = "rk_test_e2e";
 /** Every checkout the app has set up, in order, and every request it made about one. */
 const checkouts = new Map();
 const stripeAsked = [];
+/** Every biometric ID check the app has started, by id. */
+const verifications = new Map();
 const here = `http://127.0.0.1:${Number(process.env.PORT ?? 3311)}`;
 const plain = (text) => String(text ?? "").replace(/[<>&"]/g, "");
 
@@ -211,7 +213,41 @@ createServer(async (req, res) => {
   }
 
   /* Stripe */
-  if (pathname === "/stripe-outbox") return send(res, 200, { checkouts: [...checkouts.values()], asked: stripeAsked });
+  if (pathname === "/stripe-outbox") return send(res, 200, { checkouts: [...checkouts.values()], verifications: [...verifications.values()], asked: stripeAsked });
+  // The stand-in for Stripe's ID check page: one link that passes, one that fails on the selfie.
+  const verifying = /^\/stripe-verify\/(vs_test_e2e\d+)(\/pass|\/fail)?$/.exec(pathname);
+  if (verifying) {
+    const check = verifications.get(verifying[1]);
+    if (!check) return send(res, 404, { error: "No such check" });
+    if (verifying[2] === "/pass" && check.status === "requires_input") Object.assign(check, { status: "verified", url: null, last_error: null });
+    if (verifying[2] === "/fail" && check.status === "requires_input") Object.assign(check, { last_error: { code: "selfie_face_mismatch", reason: "Selfie doesn't match" } });
+    if (verifying[2]) {
+      res.writeHead(302, { location: check.return_url });
+      return res.end();
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(`<!doctype html><title>Stand-in ID check</title><main data-testid="stub-verify"><a data-testid="stub-verify-pass" href="/stripe-verify/${check.id}/pass">Pass</a> <a data-testid="stub-verify-fail" href="/stripe-verify/${check.id}/fail">Fail</a></main>`);
+  }
+  if (pathname.startsWith("/stripe/v1/identity/verification_sessions")) {
+    const body = req.method === "GET" ? "" : await read(req);
+    stripeAsked.push({ method: req.method, path: pathname.slice(7), body, idempotency: req.headers["idempotency-key"] ?? null });
+    if (req.headers.authorization !== `Bearer ${STRIPE_KEY}`) return send(res, 401, { error: { message: "Invalid API Key provided" } });
+    if (req.method === "POST" && pathname === "/stripe/v1/identity/verification_sessions") {
+      const form = new URLSearchParams(body);
+      const id = `vs_test_e2e${String(verifications.size + 1).padStart(4, "0")}`;
+      const check = { id, object: "identity.verification_session", status: "requires_input", type: form.get("type"), selfie: form.get("options[document][require_matching_selfie]"), tradesman: form.get("metadata[tradesman]"), return_url: form.get("return_url"), url: `${here}/stripe-verify/${id}`, last_error: null };
+      verifications.set(id, check);
+      return send(res, 200, check);
+    }
+    const check = verifications.get(pathname.split("/")[5]);
+    if (!check) return send(res, 404, { error: { message: "No such verification session" } });
+    if (req.method === "POST" && pathname.endsWith("/cancel")) {
+      if (check.status !== "requires_input") return send(res, 400, { error: { message: "Only requires_input sessions can be canceled." } });
+      Object.assign(check, { status: "canceled", url: null });
+    }
+    // Once it has been through the page, a check that's still waiting has its url used up, as Stripe's would.
+    return send(res, 200, { ...check, url: req.method === "GET" ? null : check.url });
+  }
   // The stand-in for the page a customer pays on: one link that pays, one that goes back without paying.
   const paying = /^\/stripe-checkout\/(cs_test_e2e\d+)(\/pay|\/back)?$/.exec(pathname);
   if (paying) {

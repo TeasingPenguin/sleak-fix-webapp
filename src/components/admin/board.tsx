@@ -28,6 +28,7 @@ import { formatDay, formatPence, plural, timeAgo } from "@/lib/format";
 import { marginPence } from "@/lib/money";
 import { StageDot } from "@/components/job/stage-dot";
 import { BOARD_STAGE_IDS, checkMove, STAGES, type MoveCheck, type StageId } from "@/lib/stages";
+import { originWords } from "@/lib/origin";
 import type { AdminJob } from "@/lib/types";
 import { Tooltip } from "../ui/tooltip";
 import { costOf, movableOf, tradeLabel, winnerOf } from "./moves";
@@ -68,6 +69,16 @@ function moneyLine(job: AdminJob, stage: StageId): { text: string; tone: string 
 
 /* ----------------------------------- a card ----------------------------------- */
 
+/** Whether the customer posted the job themselves or it was put in for them, as one small line. */
+function OriginTag({ job }: { job: AdminJob }) {
+  const words = originWords(job.origin);
+  return (
+    <span className={cn("mt-0.5 block truncate text-[11px] font-medium", words.customer ? "text-sky-700" : "text-zinc-400")} title={words.long} data-testid="card-origin" data-origin={job.origin.how}>
+      {words.short}
+    </span>
+  );
+}
+
 function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: number }) {
   const winner = winnerOf(job);
   const money = moneyLine(job, stage);
@@ -88,6 +99,7 @@ function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: num
             <MapPin className="size-3 shrink-0" />
             <span className="truncate">{job.areaLabel || job.town || job.outcode}</span>
           </span>
+          <OriginTag job={job} />
         </span>
       </span>
 
@@ -96,6 +108,18 @@ function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: num
         {job.cancel && (
           <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-red-100 px-1.5 text-[11px] font-semibold text-red-700" data-testid="card-cancel">
             Cancel asked
+          </span>
+        )}
+        {stage === "completed" && !job.bill.asked && job.bill.paidPence === 0 && (
+          // A finished job whose customer can't pay yet: nothing is on their page until there's a charge and they've been asked.
+          <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" data-testid="card-not-asked" title={job.bill.pricePence === null ? "Set what you're charging under Money, then press Ask for payment: until then their page has no way to pay" : "Press Ask for payment in the job: until then their page has no way to pay"}>
+            {job.bill.pricePence === null ? "No charge set" : "Not asked to pay"}
+          </span>
+        )}
+        {job.bill.paidPence > 0 && (
+          // What the customer has paid the business, wherever the card is: "Paid" as a column still means the tradesman has been paid.
+          <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800" data-testid="card-customer-paid" title={job.bill.duePence > 0 ? `${formatPence(job.bill.paidPence)} paid, ${formatPence(job.bill.duePence)} still to pay` : `Paid ${formatPence(job.bill.paidPence)} in full`}>
+            {job.bill.duePence > 0 ? `Customer paid ${formatPence(job.bill.paidPence)}` : "Customer paid"}
           </span>
         )}
         {winner && (

@@ -3,9 +3,57 @@
 What has changed in Sleak Fix, newest first. The handbook (`docs/handbook.md`) explains
 each feature in full; `AGENTS.md` holds the rules the code keeps.
 
+## 2026-12-11
+
+### New
+
+- **Who put a job in.** Each board card and job window says whether the customer posted it
+  (through their link or account), you added it, or a tool added it through the API (such
+  as the one posting jobs from GoHighLevel), with the tool's name.
+- **A finished job the customer can't pay yet is marked.** Its board card says **No charge
+  set** or **Not asked to pay**, because until there's a charge and they've been asked, their
+  page has nothing to pay.
+- **Put anybody on a job, at any point.** A job under way or finished with nobody on it
+  (one you did yourself, as Sleak Property Services, or agreed off the app) has **Say who's
+  doing it** under Prices; one with somebody on it has **Change** beside their name. Pick the
+  tradesman and their price: it's accepted for the customer, the job stays in its stage, and
+  what the customer is charged and asked to pay stays the same.
+- **Mark as paid.** One press in **Getting paid** records everything still owed as paid
+  today. **Record a payment** now works with no charge set too: what they paid becomes the
+  charge.
+- **A photos switch over the map**, beside the trades box: **With photos**, **No photos** or
+  **All**, always on screen, one at a time, remembered on each device. For the admin,
+  tradesmen and customers with an account.
+- **A red calendar on each map pin**, bottom left, with how many days ago the job was posted.
+
+### Fixed
+
+- **The job window no longer runs off its right edge.** A recorded payment with a long
+  reference stopped its line wrapping, which pushed the whole details column past the window.
+
+## 2026-12-10
+
+### New
+
+- **A purple tick for a biometric ID check.** Tradesmen verify themselves on Stripe's own
+  page (their ID and a live selfie). The shield is a purple outline until Stripe says it
+  passed, then solid purple, and customers see it next to their prices. The app only keeps
+  whether it passed; the photos stay with Stripe.
+- **Customers can pay from acceptance.** A purple **Pay £X now** button appears as soon as
+  they've accepted and agreed the terms, not only once the job is finished. Nothing is due
+  until then. What they've paid shows as a green badge on the board card.
+- **A nudge to build trust.** A slim bar on a tradesman's map lists what they haven't
+  added yet (Google reviews, Facebook page, Companies House, photo ID, the purple tick),
+  with **Add now** and a cross that puts it away on that device for a week.
+
 ## 2026-12-04
 
 ### New
+
+- **A margin per tradesman.** The usual margin (40%) stays the default, and any tradesman
+  can be given their own under **⋯ → Margin on their prices**. Sleak Property Services'
+  own prices carry none.
+- **Public map pins match the main map**: square photo tiles with a pointer, not circles.
 
 - **Register from the home page.** Tradesmen and customers can make an account without a
   link. Both need a six-digit code from their email and another texted to their mobile,

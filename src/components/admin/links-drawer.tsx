@@ -1,12 +1,12 @@
 "use client";
 
-import { BadgeCheck, Ban, BriefcaseBusiness, CalendarPlus, CircleUserRound, Clock, ExternalLink, Eye, EyeOff, KeyRound, Landmark, Link2, LockOpen, MessageCircle, MoreHorizontal, Plus, Power, ReceiptText, RotateCcw, ShieldAlert, Star, Trash2, UserRoundPlus, Wrench, X } from "lucide-react";
+import { BadgeCheck, Ban, BriefcaseBusiness, CalendarPlus, CircleUserRound, Clock, ExternalLink, Eye, EyeOff, KeyRound, Landmark, Link2, LockOpen, MessageCircle, MoreHorizontal, Percent, Plus, Power, ReceiptText, RotateCcw, ShieldAlert, Star, Trash2, UserRoundPlus, Wrench, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import useSWR from "swr";
 import { CategoryIcon } from "@/components/job/category-icon";
-import { Face, IdTick } from "@/components/job/trust";
+import { BioTick, Face, IdTick } from "@/components/job/trust";
 import { BRAND } from "@/lib/brand";
 import { categoryOf, LINK_KINDS, type CategoryId } from "@/lib/categories";
 import { api, ApiFailure, errorMessage } from "@/lib/client/api";
@@ -31,7 +31,9 @@ import { FindBar, useFind } from "./find-bar";
 import { InvoicesTab } from "./invoices-tab";
 import { PaymentDetailsDialog } from "./payment-details";
 import { PersonJobsDialog } from "./person-jobs";
+import { TradeMarginDialog } from "./customer-price";
 import { ProfileDialog } from "./profile-dialog";
+import { formatPercent } from "@/lib/money";
 import { TradeChecks, waitingOn } from "./trade-checks";
 
 export type DrawerTab = "links" | "tradesmen" | "customers" | "invoices" | "accounts";
@@ -340,10 +342,12 @@ function TradesmanCard({
   onPayment,
   onProfile,
   onReviewId,
+  usualMargin,
   refresh,
 }: {
   tradesman: TradesmanDTO;
   now: number;
+  usualMargin: number;
   fresh: boolean;
   onJobs: () => void;
   onPreview: () => void;
@@ -353,6 +357,7 @@ function TradesmanCard({
   refresh: () => unknown;
 }) {
   const [editingTrades, setEditingTrades] = useState(false);
+  const [editingMargin, setEditingMargin] = useState(false);
   const { pending, run } = useAction(refresh);
   const [showPin, setShowPin] = useState(fresh);
   const [confirm, setConfirm] = useState<null | "pin" | "delete">(null);
@@ -376,6 +381,7 @@ function TradesmanCard({
           <p className="flex items-center gap-1.5 text-[14.5px] font-semibold text-zinc-900">
             <span className="truncate">{t.businessName || t.name}</span>
             {t.idVerified && <IdTick verified />}
+            {t.bioVerified && <BioTick verified />}
           </p>
           <p className="truncate text-[12.5px] text-zinc-500">
             {t.businessName ? `${t.name} · ` : ""}
@@ -404,6 +410,9 @@ function TradesmanCard({
           <MenuItem icon={<Landmark className="size-4" />} hint="Bank details, VAT number, what they're owed" onSelect={onPayment} testId="payment-details-item">
             Payment details
           </MenuItem>
+          <MenuItem icon={<Percent className="size-4" />} hint={t.marginPercent == null ? `Usual, ${formatPercent(usualMargin)}` : `Their own, ${formatPercent(t.marginPercent)}`} onSelect={() => setEditingMargin(true)} testId="trade-margin-item">
+            Margin on their prices
+          </MenuItem>
           <MenuSeparator />
           <MenuItem icon={<KeyRound className="size-4" />} hint="The old PIN stops working" onSelect={() => setConfirm("pin")} testId="new-pin">
             Issue a new PIN
@@ -430,6 +439,7 @@ function TradesmanCard({
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         {!t.active && <Badge tone="neutral">Switched off</Badge>}
+        {t.marginPercent != null && <Badge tone="neutral">Margin {formatPercent(t.marginPercent)}</Badge>}
         {locked && (
           <Badge tone="red">Locked · {untilLabel(t.lockedUntil as number, now).replace("in ", "")} left</Badge>
         )}
@@ -449,6 +459,7 @@ function TradesmanCard({
           </span>
         </button>
         <TradesDialog open={editingTrades} onClose={() => setEditingTrades(false)} url={`/api/t/${t.urlKey}/trades`} trades={t.trades} own={false} onSaved={refresh} />
+        <TradeMarginDialog open={editingMargin} tradesman={{ id: t.id, name: t.businessName || t.name, marginPercent: t.marginPercent }} usual={usualMargin} onClose={() => setEditingMargin(false)} onSaved={refresh} />
       </div>
 
       <p className="mt-2 text-[12px] text-zinc-500">
@@ -491,6 +502,10 @@ function TradesmanCard({
         <span className={cn("inline-flex items-center gap-1", t.idVerified ? "font-medium text-[#1565d8]" : "text-zinc-400")} data-testid="id-status" data-value={t.idVerified ? "yes" : "no"}>
           <IdTick verified={t.idVerified} className="size-3.5" />
           {t.idVerified ? "ID verified" : "ID not verified"}
+        </span>
+        <span className={cn("inline-flex items-center gap-1", t.bioVerified ? "font-medium text-[#6d28d9]" : "text-[#7c3aed]/60")} data-testid="bio-status" data-value={t.bioVerified ? "yes" : "no"}>
+          <BioTick verified={t.bioVerified} className="size-3.5" />
+          {t.bioVerified ? "Biometric" : "No biometric"}
         </span>
         {toCheck.length > 0 && (
           <span className="inline-flex items-center gap-1 font-medium text-amber-800" data-testid="links-to-check">
@@ -594,6 +609,7 @@ export function LinksDrawer({
   tradesmen,
   jobs,
   now,
+  usualMargin,
   refresh,
   onViewJob,
   onShowJobs,
@@ -608,6 +624,7 @@ export function LinksDrawer({
   tradesmen: TradesmanDTO[];
   jobs: AdminJob[];
   now: number;
+  usualMargin: number;
   refresh: () => unknown;
   onViewJob: (jobId: string) => void;
   /** Puts just these jobs on the map, with the list beside it. */
@@ -762,7 +779,7 @@ export function LinksDrawer({
                 <ul className="space-y-3">
                   <AnimatePresence initial={false}>
                     {tradesShown.map((t) => (
-                      <TradesmanCard key={t.id} tradesman={t} now={now} fresh={t.id === freshId} onJobs={() => setJobsOf({ kind: "tradesman", id: t.id })} onPreview={() => onPreviewTradesman(t.id)} onPayment={() => setPaymentFor(t.id)} onProfile={() => setProfileFor(t.id)} onReviewId={onReviewId} refresh={refreshAll} />
+                      <TradesmanCard key={t.id} tradesman={t} now={now} usualMargin={usualMargin} fresh={t.id === freshId} onJobs={() => setJobsOf({ kind: "tradesman", id: t.id })} onPreview={() => onPreviewTradesman(t.id)} onPayment={() => setPaymentFor(t.id)} onProfile={() => setProfileFor(t.id)} onReviewId={onReviewId} refresh={refreshAll} />
                     ))}
                   </AnimatePresence>
                 </ul>
