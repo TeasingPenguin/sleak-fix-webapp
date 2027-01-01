@@ -1,4 +1,5 @@
 "use client";
+import { PhotoQueue } from "./photo-queue";
 import { Inbox } from "@/components/inbox";
 
 import { SETUP_ITEMS } from "@/lib/setup";
@@ -106,6 +107,7 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
           forgetTradeFilter(`t:${me.id}`);
         }}
       />
+      <PhotoQueue base={base} refresh={refresh} />
       <MapStage
         initialOpenId={openJobId && initialFeed.jobs.some((j) => j.id === openJobId) ? openJobId : null}
         jobs={feed?.jobs as JobDTO[] | undefined}

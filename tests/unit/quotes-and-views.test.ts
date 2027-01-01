@@ -305,8 +305,11 @@ describe("what a tradesman can see", () => {
     quote(db, job, chris, 12000);
     awardQuote(db, job.id, winning.id, NOW);
 
+    db.prepare("INSERT INTO crews VALUES('first',?,'North team','Van Six')").run(dan.id);
+    db.prepare("INSERT INTO slots VALUES(?,?,'first',90,20)").run(job.id,winning.id);
     const won = tradeFeed(db, dan, NOW).jobs[0];
     expect(won.won).toBe(true);
+    expect(won.dispatch).toEqual({crew:"North team",van:"Van Six",minutes:90,travel:20});
     expect(won.approximate).toBe(false);
     expect([won.lat, won.lng]).toEqual([job.lat, job.lng]);
     expect(won.award).toEqual({ addressLine: JOB.addressLine, postcode: JOB.postcode, customerName: "Priya", accessNotes: JOB.accessNotes });
@@ -317,6 +320,7 @@ describe("what a tradesman can see", () => {
     const lost = tradeFeed(db, chris, NOW).jobs[0];
     expect(lost.won).toBe(false);
     expect(lost.myQuote?.status).toBe("declined");
+    expect(lost.dispatch).toBeNull();
     expect(lost.award).toBeNull();
     const lostText = JSON.stringify(lost);
     for (const secret of SECRETS) expect(lostText, `leaked "${secret}"`).not.toContain(secret);

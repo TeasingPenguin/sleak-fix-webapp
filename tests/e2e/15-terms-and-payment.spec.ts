@@ -153,7 +153,17 @@ test("from the first tick to paid by card: both sides agree, the photos go in, a
   const photos = detail.getByTestId("work-photos");
   await expect(photos).toHaveAttribute("data-in", "false");
   await expect(photos.getByTestId("photos-rule")).toContainText("To be paid for this job, upload before and after photos or videos of the work here.");
+  await trader.context.setOffline(true);
   await photos.getByTestId("add-before-file").setInputFiles(path.join(SEED_MEDIA, "gutter.jpg"));
+  await expect(trader.page.getByTestId("photo-queue")).toContainText("waiting to send");
+  await expect(photos.getByTestId("work-before")).toHaveAttribute("data-count","0");
+  // Lose the acknowledgement after storage. The next upload must return the original photo.
+  await trader.page.route(/photos\?.*uploadId=/,async route=>{await route.fetch();await route.abort()},{times:1});
+  const interrupted=trader.page.waitForEvent("requestfailed",r=>r.url().includes("uploadId="));
+  await trader.context.setOffline(false);
+  await interrupted;
+  await trader.page.evaluate(()=>globalThis.dispatchEvent(new Event("online")));
+  await expect(trader.page.getByTestId("photo-queue")).toHaveCount(0,{timeout:35000});
   await expect(photos.getByTestId("work-before")).toHaveAttribute("data-count", "1", { timeout: 20_000 });
   await expect(photos).toHaveAttribute("data-in", "false");
   await photos.getByTestId("add-after-file").setInputFiles([path.join(SEED_MEDIA, "fence-front.jpg"), path.join(SEED_MEDIA, "fence-panels.jpg")]);

@@ -1,3 +1,5 @@
+import { checkNewWork } from "./conduct";
+import { outstandingRefund } from "./refunds";
 import { z } from "zod";
 import { journeys } from "@/lib/inbox";
 import { scopeProblem } from "@/lib/scope";
@@ -12,7 +14,28 @@ import { rateLimit } from "./guard";
 export const actionSchema = z.object({
   job: z.string().max(80),
   channel: z.string().max(100),
-  action: z.enum(["flag", "followup", "handover", "read", "send", "survey", "restrict", "restore", "report", "resolve", "offer", "accept", "decline", "travel", "costs", "refund"]),
+  action: z.enum([
+    "warning",
+    "week",
+    "investigate",
+    "remove",
+    "flag",
+    "followup",
+    "handover",
+    "read",
+    "send",
+    "survey",
+    "restrict",
+    "restore",
+    "report",
+    "resolve",
+    "offer",
+    "accept",
+    "decline",
+    "travel",
+    "costs",
+    "refund",
+  ]),
   body: z.string().trim().max(1200).default(""),
   id: z.number().int().positive().optional(),
   amount: z.number().int().positive().max(10000000).optional(),
@@ -37,6 +60,7 @@ export function chatAction(db: Db, a: ChatActor, x: Action, now: number) {
     if (x.action === "survey" && a.role === "trade") {
       const job = requireJob(db, x.job);
       if (job.status !== "open" || !canTradesmanSee(db, a.id, job) || db.prepare("SELECT 1 FROM chat_limits WHERE viewer=? AND until_at>?").get(actor, now)) throw forbidden();
+      checkNewWork(db, actor, now);
       rateLimit("survey", a.id, 10, 86400000, now);
       const id = newId();
       if (!db.prepare("INSERT OR IGNORE INTO surveys VALUES(?,?,?)").run(id, x.job, a.id).changes) throw conflict("This request is already in your inbox.");
@@ -52,7 +76,7 @@ export function chatAction(db: Db, a: ChatActor, x: Action, now: number) {
     const room = inboxView(db, a, x.job).find((r) => r.channel === x.channel);
     if (!room) throw forbidden();
     const j = requireJob(db, x.job);
-    if (room.closed && !(admin && ["read", "restrict", "restore", "refund", "followup"].includes(x.action))) throw forbidden();
+    if (room.closed && !(admin && ["read", "warning", "week", "investigate", "remove", "restrict", "restore", "refund", "followup"].includes(x.action))) throw forbidden();
     const desk = x.channel === "desk",
       support = desk || x.channel.startsWith("help-");
     if (a.role === "staff" && (!desk || !["read", "send"].includes(x.action))) throw forbidden();
@@ -62,6 +86,8 @@ export function chatAction(db: Db, a: ChatActor, x: Action, now: number) {
         now,
         a.id,
       );
+    if (a.role === "staff" && x.action === "send")
+      db.prepare("INSERT INTO ops_log(actor,activity,subject,detail,at) SELECT name,'Customer support reply',?,'',? FROM staff WHERE id=?").run(j.ref, now, a.id);
     const post = (body: string, sender = "system", blocked = false) =>
       db.prepare("INSERT INTO messages(job_id,channel,sender,body,created_at,blocked) VALUES(?,?,?,?,?,?)").run(j.id, x.channel, sender, body, now, +blocked);
     if (x.action === "read") {
@@ -106,23 +132,31 @@ export function chatAction(db: Db, a: ChatActor, x: Action, now: number) {
         "Please review message " + target.id + " · " + x.body,
         now,
       );
-    } else if (admin && (x.action === "restrict" || x.action === "restore")) {
+    } else if (admin && ["restrict", "restore", "week", "warning", "investigate", "remove"].includes(x.action)) {
       const line = db
         .prepare("SELECT sender FROM messages WHERE job_id=? AND channel=? AND id=? AND (blocked=1 OR id IN (SELECT message_id FROM message_reports))")
         .get(j.id, x.channel, x.id ?? 0) as { sender: string } | undefined;
       if (!line || !x.body) throw badRequest("Record the reason after reviewing the message.");
-      const until = x.action === "restrict" ? now + 86400000 : 0;
-      db.prepare("INSERT OR REPLACE INTO chat_limits VALUES(?,?)").run(line.sender, until);
+      if (!/^(trade|customer):/.test(line.sender)) throw forbidden();
+      db.prepare("INSERT INTO ops_log(actor,activity,subject,detail,at) VALUES('Super admin',?,?,?,?)").run("Conduct · " + x.action, j.ref, "Message " + x.id, now);
+      const until = x.action === "restrict" ? now + 86400000 : x.action === "week" ? now + 604800000 : 0;
+      if (x.action === "restore") db.prepare("UPDATE sanctions SET reviewed=?,decision=? WHERE viewer=? AND kind='restrict' AND reviewed IS NULL").run(now, x.body, line.sender);
+      else db.prepare("INSERT INTO sanctions(viewer,kind,reason,at,until_at) VALUES(?,?,?,?,?)").run(line.sender, x.action, x.body, now, until || null);
+      if (x.action === "restrict" || x.action === "restore") db.prepare("INSERT OR REPLACE INTO chat_limits VALUES(?,?)").run(line.sender, until);
       db.prepare("INSERT INTO messages(job_id,channel,sender,body,created_at) VALUES(?,?,?,?,?)").run(
         j.id,
         line.sender.startsWith("customer:") ? "desk" : "help-" + x.channel,
         "system",
-        until ? "Direct chat paused for 24 hours after review. Reply here to appeal." : "Your chat access has been restored.",
+        x.action !== "restrict" && x.action !== "restore"
+          ? "A conduct review is available in your inbox. You can appeal there."
+          : until
+            ? "Direct chat paused for 24 hours after review. Reply here to appeal."
+            : "Your chat access has been restored.",
         now,
       );
       db.prepare("INSERT INTO events(type,actor,job_id,summary,created_at) VALUES('chat.review','admin',?,?,?)").run(
         j.id,
-        (until ? "24 hour chat pause" : "Chat restored") + " · message " + x.id + " · " + x.body,
+        "Conduct decision · " + x.action + " · message " + x.id + " · " + x.body,
         now,
       );
     } else if (x.action === "travel" && room.won && a.role === "trade" && journeys.some((t) => t === x.body)) {
@@ -135,13 +169,25 @@ export function chatAction(db: Db, a: ChatActor, x: Action, now: number) {
       db.prepare("INSERT INTO handovers VALUES(?,?,?)").run(j.id, j.awarded_quote_id, now);
       post("The finished work looks good to me.", actor);
     } else if (desk && customer && x.action === "report" && x.body && !room.issue) {
+      const caseId = newId();
+      db.prepare("INSERT INTO cases(id,job,quote,customer,owner,opened,due) VALUES(?,?,?,?,?,?,?)").run(caseId, j.id, j.awarded_quote_id, a.id, "Admin", now, now + 604800000);
+      db.prepare("INSERT INTO case_notes VALUES(?,?,?,?,NULL,?)").run(newId(), caseId, actor, x.body, now);
+      if (j.awarded_quote_id)
+        db.prepare("INSERT INTO messages(job_id,channel,sender,body,created_at) VALUES(?,?,'system',?,?)").run(
+          j.id,
+          "help-" + j.awarded_quote_id,
+          "A work case is open. Submit your response in Inbox → Reviews.",
+          now,
+        );
       db.prepare("INSERT OR REPLACE INTO job_issues VALUES(?,?,?,NULL)").run(j.id, x.body, now);
       db.prepare("UPDATE trade_payouts SET status='cancelled' WHERE job_id=? AND status='scheduled' AND by_admin=0").run(j.id);
       post("Problem reported · " + j.ref + ". Sleak Fix support will review it. " + x.body, actor);
     } else if (desk && admin && x.action === "resolve" && room.issue && x.body) {
+      db.prepare("UPDATE cases SET outcome='Resolved by agreement',decision=?,closed=? WHERE job=? AND closed IS NULL").run(x.body, now, j.id);
       db.prepare("UPDATE job_issues SET resolved=? WHERE job_id=?").run(now, j.id);
       post("Case closed. " + x.body, actor);
     } else if (desk && admin && x.action === "refund" && x.amount && x.body) {
+      if (outstandingRefund(db, j.id)) throw conflict("A Stripe refund is pending. Check its status first.");
       const available = db
         .prepare("SELECT coalesce(sum(amount_pence),0)-(SELECT coalesce(sum(amount),0) FROM refunds WHERE job_id=?) n FROM customer_payments WHERE job_id=? AND status='paid'")
         .get(j.id, j.id) as { n: number };

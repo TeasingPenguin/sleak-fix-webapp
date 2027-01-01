@@ -72,6 +72,10 @@ every screen.
 
 ![The board: one column for each stage a job goes through](docs/screenshots/admin-board.webp)
 
+The [operations guide](docs/handbook.md#running-the-business) covers staff access,
+scheduling, performance reports, offline photos, dispute reviews, alerts and refunds.
+
+
 The same jobs three ways: a map, this board, and a sheet with what each job pays,
 charges and keeps.
 
@@ -251,11 +255,10 @@ docs/             the pages listed below
 
 It is one business's tool, and some of it shows:
 
-- There is one admin passcode and no staff sign-ins.
+- There is one owner account. Additional staff have limited roles.
 - It runs as one copy on one server. Limits are kept in memory and the database is a
   file, which suits its size and wouldn't suit ten times it.
-- Money is recorded here and moved elsewhere. Paying a tradesman and refunding a customer
-  are done at the bank or in Stripe.
+- Bank refunds are manual. Stripe card refunds require explicit owner approval.
 - The only email it sends is a sign-up code.
 - The terms were written for this business. They aren't a template, and they aren't
   legal advice.

@@ -484,3 +484,12 @@ describe("a tradesman's own margin", () => {
     expect(refusal(() => awardQuote(db, job.id, q.id, NOW, { by: "customer", sawPence: withMargin(10000, DEFAULT_MARGIN_PERCENT) })).status).toBe(409);
   });
 });
+
+it("keeps the dispatch crew, travel buffer and van out of a customer job", () => {
+  const { db, job, link, dan } = setup();
+  const q = price(db, job, dan, 9500);
+  awardQuote(db, job.id, q.id, NOW);
+  db.prepare("INSERT INTO crews VALUES('first',?,'North team','Van Six')").run(dan.id);
+  db.prepare("INSERT INTO slots VALUES(?,?,'first',90,20)").run(job.id,q.id);
+  expect(JSON.stringify(customerJob(db,link))).not.toMatch(/North team|Van Six|dispatch/);
+});

@@ -1,4 +1,5 @@
 "use client";
+import { queuePhoto } from "@/lib/client/offline-work";
 
 import { Camera, CircleAlert, CircleCheckBig, ImagePlus, X } from "lucide-react";
 import { useState } from "react";
@@ -33,7 +34,9 @@ function Half({ phase, photos, url, locked, refresh, onBusy }: { phase: WorkPhas
           const kind = kindOf(file);
           if (!kind) throw new Error(`${file.name} isn't a photo or a video.`);
           const body = kind === "image" ? await preparePicture(file) : (await prepare(file)).body;
-          await sendFile(`${url}?phase=${phase}&kind=${kind}`, body, (done) => setSending({ left, done }));
+          if (kind === "image") {
+            if (!(await queuePhoto(url, phase, body, (done) => setSending({ left, done })))) toast.info("Saved on this device. Reopen Sleak Fix online to send.");
+          } else await sendFile(`${url}?phase=${phase}&kind=${kind}`, body, (done) => setSending({ left, done }));
         } catch (error) {
           toast.error(error instanceof ApiFailure ? errorMessage(error) : error instanceof Error ? error.message : "That file couldn't be sent.");
         }

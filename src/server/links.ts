@@ -1,3 +1,4 @@
+import { checkNewWork } from "./conduct";
 import type { CustomerJobInput, LinkInput } from "@/lib/schemas";
 import { PHOTOS_NEEDED } from "@/lib/scope";
 import type { CustomerLinkDTO, LinkStatus } from "@/lib/types";
@@ -140,6 +141,7 @@ export function linkUnusable(status: Exclude<LinkStatus, "active">): AppError {
  * the box they tick to send a job has to be ticked, and is written down.
  */
 export function submitJobViaLink(db: Db, linkId: string, input: CustomerJobInput, now: number, secret: string, customerAccountId: string | null = null, signer?: Signer): JobRow {
+  if (customerAccountId) checkNewWork(db, "customer:" + customerAccountId, now);
   return db.transaction((): JobRow => {
     const link = getLink(db, linkId);
     if (!link) throw notFound("This link isn't valid.");
@@ -220,6 +222,7 @@ export function toLinkDTO(db: Db, row: LinkRow, now: number): CustomerLinkDTO {
  * involved. It lands on the map exactly as one sent through a link does.
  */
 export function submitJobViaAccount(db: Db, account: { id: string; is_demo: number }, input: CustomerJobInput, now: number, secret: string, signer?: Signer): JobRow {
+  checkNewWork(db, "customer:" + account.id, now);
   return db.transaction((): JobRow => {
     const job = createJob(
       db,

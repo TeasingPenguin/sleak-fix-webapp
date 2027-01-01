@@ -20,7 +20,16 @@ export type Room = {
   extra?: { id: number; amount: number; reason: string; base: number };
   costs?: number[];
 };
-export const journeys = ["On my way", "Delayed", "On site", "No access", "Return visit needed"] as const;
+export const journeys = [
+  "On my way",
+  "Arriving in 10 minutes",
+  "Arriving in 30 minutes",
+  "Delayed by 30 minutes",
+  "Delayed",
+  "On site",
+  "No access",
+  "Return visit needed",
+] as const;
 
 export type HistoryEntry = {
   id:number; at:number; author:string; trade:string; body:string;

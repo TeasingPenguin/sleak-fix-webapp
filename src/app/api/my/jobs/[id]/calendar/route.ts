@@ -12,5 +12,5 @@ export const GET = handle(async (_request, { params }: Ctx) => {
   const { id } = await params;
   const job = getJob(db(), id);
   if (!job || job.customer_account_id !== account.id) throw notFound("That job isn't available.");
-  return calendarResponse(job, "customer");
+  return calendarResponse(job, "customer", db());
 });

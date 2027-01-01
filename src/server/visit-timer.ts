@@ -1,4 +1,5 @@
-import { db } from "./app";
+import { sendPush } from "./push";
+import { secret, db } from "./app";
 import { sendVisitTexts } from "./visits";
 
 const holder = globalThis as { __sleakfixVisitTimer?: ReturnType<typeof setInterval> };
@@ -13,8 +14,18 @@ export function startVisitTimer(): void {
   const set = Number(process.env.VISIT_TEXTS_EVERY_MS || 15_000);
   const every = Number.isFinite(set) && set >= 500 ? set : 15_000;
   let busy = false;
+  let notifying = false;
   const look = async () => {
     // One look at a time: a slow sender mustn't pile them up.
+    // Delivery to a slow phone must never delay visit reminders.
+    if (!notifying && process.env.PUBLIC_URL?.startsWith("https://")) {
+      notifying = true;
+      void sendPush(db(), secret(), process.env.PUBLIC_URL)
+        .catch(() => console.warn("Push delivery unavailable"))
+        .finally(() => {
+          notifying = false;
+        });
+    }
     if (busy) return;
     busy = true;
     try {

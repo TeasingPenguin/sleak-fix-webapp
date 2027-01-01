@@ -30,14 +30,20 @@ export const visitWords = (day: string, time: string | null): string => `${forma
 /** How long a visit is put in a calendar for. It marks when they arrive, not how long the job takes. */
 export const VISIT_MINUTES = 60;
 
-export type CalendarEntry = { uid: string; at: number; changedAt: number; title: string; details: string; location: string };
+export type CalendarEntry = { minutes?: number; uid: string; at: number; changedAt: number; title: string; details: string; location: string };
 
 /** `20261208T090000Z`, which both Google and calendar files use. */
 const stamp = (at: number): string => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, "");
 
 /** A page in Google Calendar with the visit filled in, for them to save. Nothing is sent to Google unless they press it. */
 export function googleCalendarUrl(entry: CalendarEntry): string {
-  const query = new URLSearchParams({ action: "TEMPLATE", text: entry.title, dates: `${stamp(entry.at)}/${stamp(entry.at + VISIT_MINUTES * 60_000)}`, details: entry.details, location: entry.location });
+  const query = new URLSearchParams({
+    action: "TEMPLATE",
+    text: entry.title,
+    dates: `${stamp(entry.at)}/${stamp(entry.at + (entry.minutes ?? VISIT_MINUTES) * 60_000)}`,
+    details: entry.details,
+    location: entry.location,
+  });
   return `https://calendar.google.com/calendar/render?${query.toString()}`;
 }
 
@@ -82,7 +88,7 @@ export function calendarFile(entry: CalendarEntry): string {
       `SEQUENCE:${Math.floor(entry.changedAt / 1000) % 2_000_000_000}`,
       `DTSTAMP:${stamp(entry.changedAt)}`,
       `DTSTART:${stamp(entry.at)}`,
-      `DTEND:${stamp(entry.at + VISIT_MINUTES * 60_000)}`,
+      `DTEND:${stamp(entry.at + (entry.minutes ?? VISIT_MINUTES) * 60_000)}`,
       `SUMMARY:${escaped(entry.title)}`,
       `DESCRIPTION:${escaped(entry.details)}`,
       `LOCATION:${escaped(entry.location)}`,

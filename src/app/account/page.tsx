@@ -15,10 +15,10 @@ import { customerAccountFeed } from "@/server/views";
 
 export const metadata: Metadata = { title: "Your account" };
 
-export default function Page() {
+export default function Page({ searchParams }: { searchParams: Promise<{ inbox?: string }> }) {
   return (
     <Suspense fallback={<Splash label="Loading" />}>
-      <Home />
+      <Home searchParams={searchParams} />
     </Suspense>
   );
 }
@@ -28,7 +28,7 @@ export default function Page() {
  * their jobs. A tradesman is sent on to their own link, which is the same map
  * their PIN opens, now with their account behind it.
  */
-async function Home() {
+async function Home({ searchParams }: { searchParams: Promise<{ inbox?: string }> }) {
   await connection();
   const account = await currentAccount();
   if (!account) return <AccountDoor />;
@@ -37,7 +37,7 @@ async function Home() {
     const tradesman = account.tradesman_id ? getTradesman(db(), account.tradesman_id) : undefined;
     // Their link shows nothing while they are switched off, so say why rather than send them to a dead end.
     if (!tradesman || !tradesman.active) return <AccessOff name={firstName(account.name)} />;
-    redirect(`/t/${tradesman.url_key}`);
+    redirect(`/t/${tradesman.url_key}${(await searchParams).inbox === "1" ? "?inbox=1" : ""}`);
   }
   return (
     <>

@@ -9,6 +9,7 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
+  manifest: "/sleak.webmanifest",
   title: { default: BRAND.name, template: `%s · ${BRAND.name}` },
   description: "Local jobs on a map. Customers post them, trusted tradesmen price them.",
   robots: { index: false, follow: false },

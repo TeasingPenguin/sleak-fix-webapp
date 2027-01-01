@@ -672,6 +672,7 @@ export type AdminJob = JobCommon & {
 };
 
 export type TradeJob = JobCommon & {
+  dispatch?: { crew: string; van: string; minutes: number; travel: number } | null;
   role: "tradesman";
   myQuote: QuoteDTO | null;
   /** This tradesman's quote was the one accepted. */

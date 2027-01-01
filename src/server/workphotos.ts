@@ -94,7 +94,7 @@ export function addWorkPhoto(
   db: Db,
   job: JobRow,
   tradesman: TradesmanRow,
-  photo: { phase: WorkPhase; mime: string; fileKey: string; bytes: number; digest?: string },
+  photo: { phase: WorkPhase; mime: string; fileKey: string; bytes: number; digest?: string; attempt?: string | null },
   by: "tradesman" | "admin",
   now: number,
 ): WorkPhotoRow {
@@ -115,6 +115,7 @@ export function addWorkPhoto(
       by,
       now,
     );
+    if (photo.attempt) db.prepare("UPDATE work_photos SET upload_id=? WHERE id=?").run(photo.attempt, id);
     if (photo.digest) db.prepare("UPDATE work_photos SET digest=? WHERE id=?").run(photo.digest, id);
     // One line in the activity list for the first of each, not one a photo.
     if (first) {

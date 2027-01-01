@@ -14,5 +14,5 @@ export const GET = handle(async (_request, { params }: Ctx) => {
   const job = getJob(db(), id);
   const quote = job ? quoteFor(db(), job.id, tradesman.id) : undefined;
   if (!job || !quote || quote.status !== "accepted" || job.awarded_quote_id !== quote.id) throw notFound("That job isn't available.");
-  return calendarResponse(job, "tradesman");
+  return calendarResponse(job, "tradesman", db());
 });

@@ -208,6 +208,11 @@ function TradeJobBody({
           </p>
         )}
         {job.myQuote && <ScopeLists scope={job.myQuote.scope} included="Included in your price" excluded="Not included" className="mt-3" testId="my-scope" />}
+        {job.dispatch && (
+          <p className="mt-3 rounded-xl bg-sky-50 p-3 text-sm text-sky-950">
+            Assigned to {job.dispatch.crew || "whole company"} {job.dispatch.van && "· " + job.dispatch.van} · {job.dispatch.minutes} min on site · {job.dispatch.travel} min travel
+          </p>
+        )}
         {job.start && <StartDate start={job.start} notBefore={job.notBefore} other="The customer" url={`${base}/jobs/${job.id}/start`} refresh={refresh} className="mt-3" />}
         <WorkPhotos job={job} api={base} refresh={refresh} className="mt-3" />
         <BookDialog

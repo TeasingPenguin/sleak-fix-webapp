@@ -1,4 +1,5 @@
 "use client";
+import { OperationsPanel } from "@/components/operations";
 import { Inbox } from "@/components/inbox";
 
 import { Bell, CalendarClock, Check, ChevronDown, CircleUserRound, ContactRound, ExternalLink, Eye, HardHat, Hourglass, IdCard, Kanban, KeyRound, Link2, LogOut, Map as MapIcon, MapPinPlus, MoreHorizontal, Percent, Plug, Plus, ReceiptText, ScanFace, Search, ShieldCheck, Table2, Trash2, Undo2, UserRound, X } from "lucide-react";
@@ -438,6 +439,7 @@ export function AdminApp({ initialFeed }: { initialFeed: AdminFeed }) {
       {(mode === "admin" || mode === "id") && (!hydrated || roomy) && <span className={hydrated ? undefined : "hidden lg:block"}>{viewSwitch(false)}</span>}
 
       <span className="ml-auto flex items-center gap-1 lg:gap-1.5">
+        {mode === "admin" && <OperationsPanel />}
         <Inbox role="admin" base="/api/admin" />
         {hydrated && roomy && codesMarker(true)}
         <Menu

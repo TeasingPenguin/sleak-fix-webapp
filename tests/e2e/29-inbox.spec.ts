@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   test,
+  SEED_MEDIA,
   expect,
   visitor,
   createLink,
@@ -75,6 +78,26 @@ test("a signed-in customer and trade exchange live messages while off-platform c
   await expect(history).toContainText("Blocked before delivery");
   await expect(history).not.toContainText("Please review");
   expect((await t.context.request.get("/api/admin/inbox?history=" + job.id)).ok()).toBe(false);
+  // Link the disputed job to its winner. Both sides see the case, only the uploader and owner see the image.
+  const op = await admin.post("/api/admin/operations", { data: { action: "assign", job: job.id, quote } });
+  expect(op.ok()).toBe(true);
+  const report = await context.request.post("/api/my/inbox", { data: { job: job.id, channel: "desk", action: "report", body: "Please check the tap" } });
+  expect(report.ok()).toBe(true);
+  const reviews = "/api/my/inbox?reviews=1";
+  const file = (await (await context.request.get(reviews)).json()).cases[0];
+  const query = "?reviews=1&case=" + file.id;
+  const posted = await context.request.post("/api/my/inbox" + query, { data: readFileSync(path.join(SEED_MEDIA, "gutter.jpg")), headers: { "content-type": "image/jpeg" } });
+  expect(posted.ok()).toBe(true);
+  const note = (await posted.json()).cases[0].notes.find((n: { photo: boolean }) => n.photo);
+  const image = query + "&photo=" + note.id;
+  expect((await admin.get("/api/admin/inbox" + image)).headers()["content-type"]).toBe("image/jpeg");
+  expect((await context.request.get("/api/my/inbox" + image)).ok()).toBe(true);
+  expect((await t.context.request.get(url + image)).status()).toBe(403);
+  const decision = await admin.post("/api/admin/inbox?reviews=1", { data: { action: "resolve", id: file.id, body: "Private decision", outcome: "Partial refund" } });
+  expect(decision.ok()).toBe(true);
+  const tradeFile = await (await t.context.request.get(url + "?reviews=1")).text();
+  expect(tradeFile).not.toMatch(/Private decision|Partial refund|Please check the tap/);
+  expect(tradeFile).toContain(file.id);
   await t.context.close();
   await context.close();
 });

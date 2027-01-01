@@ -115,7 +115,7 @@ export async function currentStaff(){
  const token=(await cookies()).get("sf_support")?.value;
  const p=verifyToken<{k:"support";id:string;exp:number}>(token,secret(),Date.now());
  if(p?.k!=="support")return;
- return db().prepare("SELECT id,name FROM staff WHERE id=? AND active=1").get(p.id) as {id:string;name:string}|undefined;
+ return db().prepare("SELECT id,name,role,region FROM staff WHERE id=? AND active=1").get(p.id) as import("@/lib/operations").Operator | undefined;
 }
 export async function setStaff(id?:string){
  if(!id){(await cookies()).delete("sf_support");return}

@@ -304,6 +304,15 @@ test("every screenshot", async ({ browser, baseURL }) => {
     await wide.page.getByTestId("view-sheet").click();
     await expect(wide.page.getByTestId("sheet")).toBeVisible();
   });
+  for (const [name,tab] of [["admin-operations","Dashboard"],["admin-schedule","Schedule"]]) {
+    if(!wanted(name)) continue;
+    await shot(name,wide.page,async()=>{
+      await wide.page.getByTestId("operations").click();
+      await wide.page.getByRole("button",{name:tab,exact:true}).click();
+      await expect(tab==="Dashboard"?wide.page.getByText("Net cash today"):wide.page.getByLabel("Choose job",{exact:true})).toBeVisible();
+    });
+    await wide.page.keyboard.press("Escape");
+  }
   await shot("admin-inbox",wide.page,async()=>{
     await wide.page.getByTestId("inbox").click();
     const row=wide.page.getByRole("button",{name:/Roof moss removal.*Booked/i}).first();

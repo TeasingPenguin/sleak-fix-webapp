@@ -194,7 +194,7 @@ export async function receiveIdPicture(request: NextRequest): Promise<{ bytes: B
 }
 
 /** Reads a small upload into memory, stopping as soon as it is too big. */
-async function readWhole(request: NextRequest, maxBytes: number, tooBigWords: string): Promise<Buffer> {
+export async function readWhole(request: NextRequest, maxBytes: number, tooBigWords: string): Promise<Buffer> {
   const length = Number(request.headers.get("content-length"));
   if (Number.isFinite(length) && length > maxBytes) throw tooLarge(tooBigWords);
   if (!request.body) throw badRequest("No file was sent.");

@@ -141,3 +141,19 @@ Nothing here has been tried on Windows.
 - Use distinct before and after photos for normal completion tests. For work completed
   immediately, choose the early start explicitly. Exercise the waiting period separately.
   Keep demo jobs and all external services isolated as described above.
+
+### Operations, mobile evidence and refunds
+
+Run the unit suite plus the complete isolated browser suite. The inbox tests exercise
+role restrictions and district boundaries, crew capacity, travel, leave, appeals,
+private evidence and qualifications, acquisition figures and Web Push with a fake
+delivery function. Refund tests use fabricated receipts and injected Stripe replies,
+including a lost acknowledgement, lookup-only recovery and deferred confirmation.
+The timed check must never send a second POST.
+
+Browser spec 15 disconnects the trade browser and drops an acknowledgement after
+the photo arrives. The queue must clear with exactly one saved copy. Specs 29 and 30
+cover chat history, private dispute photos, the operations tabs, finance access and
+staff revocation. Use the screenshot story for the dashboard and schedule. These
+tests never send a real push to a device or move money. Browser support and device
+delivery need a separate opt-in check on a test installation with HTTPS.

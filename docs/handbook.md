@@ -323,7 +323,7 @@ of that is priced in.
   **Stop asking** still takes the button away. Whatever a customer has paid shows as a green
   **Customer paid** badge on the job's board card (*Customer paid £X* while some is still to
   pay). The **Paid** column still means you've paid the tradesman. If a paid-for job is
-  cancelled, refund them in Stripe: the app never refunds.
+  cancelled, review the amount and use **Operations → Finance** for a card refund.
 - **They pay online or by bank transfer.** Online means card, Apple Pay, Google Pay or,
   for private customers and up to £4,000, Klarna, which decides who it accepts. Your
   account details for a transfer are shown too, and you record a transfer yourself once it
@@ -336,7 +336,7 @@ of that is priced in.
   pays and closes the tab is still marked as paid the next time you or they look.
 - **Money that reaches you another way is yours to write down**: **Record a payment** in
   the job's window, with the date and a reference. It can be taken back if it was a
-  slip. A card payment can't: refund it in Stripe, then change what you are charging.
+  slip. For a card payment, use **Finance** to refund it and check the remaining charge.
 - **What is asked for is what you are charging** (**You charge**, under Money), which
   starts as the price they agreed. Change it and their bill follows.
 - **It only asks by itself where that is safe**: the customer was shown the price here,
@@ -814,7 +814,7 @@ posting, quoting, booking and completing work.
   agreements, price updates, the work and payment requests appear in the relevant
   conversations. Payment notices go to the customer desk only. The inbox displays the
   latest 100 entries in each conversation. Background browser alerts are optional for
-  this tab and depend on browser support. Closing the app stops live alerts.
+  this tab and depend on browser support. Use **Device alerts** for notifications after closing the app.
 - If a real job has no submitted price after a day, the desk gets one reminder. This
   does not text nearby tradespeople. Use **Alert Local Tradesman** separately.
 - The quote form saves drafts and a reusable scope template in that tab. A valid-until
@@ -837,7 +837,7 @@ decision. **Pause chat for 24 hours** applies to direct conversations across tha
 job and payment controls. A chat pause never deducts a fee or withholds an invoice.
 The filter can make mistakes and cannot observe what people do outside the app.
 
-Under **Manage support staff**, give each support worker a separate name and password
+Under **Manage staff**, give each support worker a separate name and password
 of at least 14 characters. They sign in at `/staff`. They can read and reply to customer
 support conversations. The admin retains access to direct chat moderation, trade support,
 price changes, documents, bank details and payment decisions. Disable a staff account to
@@ -873,26 +873,120 @@ a text record of the scope, approved extras, receipts and recorded refunds.
    Automatic transfers require submitted evidence and cleared funds. A stop follows
    the job if its invoice changes. Review a reversed transfer before resuming. Where
    Stripe's response is unclear, reconcile it in Stripe before any manual payment.
-5. Make a refund at the bank or in Stripe first. Use **Log refund** with its unique
-   reference and amount. This records a refund already made and leaves the original receipt
-   intact. Reconcile the balance manually. After a refund, settle the trade manually.
+5. Use **Operations → Finance** for card refunds. Log an external refund only
+   after confirming it was sent. Review supplier balances separately.
    A customer paying late does not extend the 14-day commitment to the tradesperson.
 
 Stripe Identity can verify an account holder's document and selfie. Only Stripe can
 provide that verification tick. The admin's own ID review remains a separate check.
 
+## Running the business
+
+Use the chart button **Operations** next to the inbox. The owner sees every tab.
+Other people sign in at `/staff` with a separate account from **Staff & activity → Manage staff**.
+Choose their role before creating the account. Disable an account to end its access.
+
+| Role | Work available |
+| --- | --- |
+| Dispatch | Award a submitted price, suggest a visit on behalf of the trade, accept a customer's suggestion, add crews, vans and leave |
+| Regional | Assign and schedule within one postcode district, using existing crews |
+| Support | Read and reply at the customer desk, assign open complaints and set deadlines |
+| Verification | Check public listings and record qualification checks, including register references and expiry dates |
+| Finance | View business figures and balances, enter advertising spend, request refunds and check their progress |
+| Super admin | All of the above, private documents, direct conversation history, conduct and case decisions, staff management and final refund approval |
+
+The activity list shows the last 150 entries. Staff changes, dispatch, verification,
+finance and review decisions are recorded. A support reply records the job reference.
+Private messages stay in their own conversations. ID and insurance photos remain
+restricted to the owner. Verify qualifications with the issuing body and record the
+result in **Checks**. This private register never grants a public badge.
+
+### Dashboard
+
+![Business dashboard with cash, costs, jobs at risk and performance by source](screenshots/admin-operations.webp)
+
+Today, week from Monday and month use UK calendar dates for receipts less refunds.
+Earned revenue covers completed jobs. Estimated gross profit uses completed jobs
+with known figures, deducting subcontractor invoices, direct costs and refunds
+other than returned overpayments. The combined estimate also deducts recorded
+advertising. Missing costs can overstate the estimate. Example jobs are excluded.
+
+Use the breakdown to compare sources, trades, tradespeople, areas and months.
+Enquiries won counts jobs with a current award. First price measures time to the
+earliest quote among jobs with prices. Spending replaces the previous figure for
+that source and day. Use consistent source names. Acquisition cost divides spend by
+distinct customers attributed to their earliest retained award. Account, mobile or
+email matches group repeat jobs, so shared details affect the estimate. Check **Jobs at risk** for
+overdue bills, open problems, cancellations, failed transfers and day-old enquiries
+still waiting for a price. Review supplier deadlines even when no transfer is planned.
+
+### Schedule
+
+![Weekly planner and controls for jobs, crews and leave](screenshots/admin-schedule.webp)
+
+Choose day, week or month. Drag a job onto a date or select it from the list.
+Review the time, minutes on site, travel before arrival and crew before saving.
+A suggestion still needs the other side to agree. A blank crew reserves the
+whole business. Different crews can work at once unless they share a van.
+Keep the same van label each time. Leave covers the first and last day.
+The calendar defaults to one hour on site and no travel. The assigned trade
+sees the crew and travel allowance. Use the job conversation for arrival and
+delay updates. These are estimates sent by the tradesperson, with no GPS tracking.
+
+### Work photos with a poor connection
+
+Open the job before losing signal. Choose before or after photos as usual.
+Wait for the saved message before closing the page. An encrypted copy stays in
+this browser until the server confirms receipt. The queue retries on reconnect
+and when you reopen the same trade link. Check the count, retry or discard a
+failed item, then check both sets on the job before submitting. Keep the originals
+until the photos appear on the job. Clearing site data, changing the trade link
+or losing the device can make an unsent photo unavailable. Videos need a connection.
+
+### Alerts and case reviews
+
+Under the bell, open **Device alerts when the app is closed** and allow notifications.
+Choose messages, bookings, prices and support or billing updates. Tradespeople can
+also opt into matching jobs within 20 miles of their saved base. On iPhone use
+the Home Screen app. Delivery depends on browser support, connectivity and device
+settings. A device receives generic reminders, with the details inside the app.
+Turn alerts off before signing out on shared equipment.
+
+In **Reviews**, open a dispute by job reference. The default deadline is seven days.
+Support can assign a handler and update the deadline. Each party can submit
+a private account and up to eight photos. The owner can inspect both accounts,
+job conversations and recorded agreements. Record remedial work, a refund decision,
+dismissal or an agreed resolution with a reason. Closing resumes normal collection
+rules. Process any refund in Finance separately and confirm the remaining charge.
+
+Choose conduct measures only after reading the evidence and hearing both sides.
+Options include a written warning, a 24-hour chat pause, a seven-day suspension
+from new work, an investigation hold or permanent exclusion from new work.
+Existing commitments, support and money remain available. People can appeal from
+their private history. The owner can uphold a decision or lift the restriction.
+No fee or removal is applied automatically by the message filter.
+
+### Card refunds
+
+In **Finance**, choose the job and original receipt. Request the full remaining
+amount or a smaller amount with a reason. Check whether a subcontractor has
+already been paid. Only the owner can approve sending the refund to Stripe.
+A request puts automatic payout on hold. Rejection does not send money.
+
+The app checks pending replies in the background. **Check status** looks up the
+same request. If a reply is unclear, do not send another refund. Reconcile with
+Stripe. Only a confirmed success changes the refund ledger. Customer refunds
+never take money back from a tradesperson. Record the supplier review against a
+paid invoice and settle any amount still owed separately. Use **Log refund** only
+for refunds already made outside the app. Never log an in-app refund twice.
+
 ## Still manual or limited
 
 - Sending a customer their link, password reset, agreement or reminder by email.
-- Alerts after the app has been closed.
-- Separating dispatch, identity review and finance into additional staff roles.
 - Reading Facebook ratings automatically, until Meta has approved an app for it.
-- Returning money to customers through the bank or Stripe.
 - Showing the customer approved handover images. Work evidence stays private.
-- Restoring unfinished photo uploads after closing the browser.
-- Checking overlaps across full visit durations or independent crews under one profile.
 - CIS deductions and the VAT reverse charge on an invoice.
 - Videos over 700 MB. Bigger ones than 8 MB are sent in parts, because Cloudflare turns away
   any request over 100 MB. Uploads stop when the server is down to its last 5 GB of space.
 - Restoring a deleted job with one button. `scripts/get-backup.mjs` gets its videos, and its before and after photos, out of the backup.
-- Vetting documents other than public liability insurance (Gas Safe and the like). An insurance certificate has to be a photo or a screenshot: a PDF isn't taken.
+- Uploading trade qualification documents. Record external register checks in Operations. An insurance certificate has to be a photo or a screenshot: a PDF isn't taken.

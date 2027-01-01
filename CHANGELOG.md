@@ -5,6 +5,13 @@ each feature in full; `AGENTS.md` holds the rules the code keeps.
 
 ## 2027-01-01
 
+- Added role-specific operations views, staff activity, qualification records, crew and
+  van scheduling, leave, travel buffers and calendar durations.
+- Added encrypted offline work photos, opt-in Web Push and private case evidence.
+  Reviewed conduct decisions can be appealed and lifted.
+- Added owner-approved Stripe refunds, automatic status checks and supplier review
+  records. The dashboard covers cash, debt, margin, leads, costs and jobs at risk.
+
 - Added Incoming, Internal and Subcontractors alongside All Jobs, with search,
   stage totals and a financial summary. New awards follow the admin's team setting.
   Team work cannot create a subcontractor invoice or payout. A fully prepaid job

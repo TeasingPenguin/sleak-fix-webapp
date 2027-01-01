@@ -13,5 +13,5 @@ export const GET = handle(async (_request, { params }: Ctx) => {
   const link = requireLink(token);
   const job = linkStatus(link, Date.now()) === "used" && link.job_id ? getJob(db(), link.job_id) : undefined;
   if (!job) throw notFound("This link isn't valid.");
-  return calendarResponse(job, "customer");
+  return calendarResponse(job, "customer", db());
 });

@@ -1,4 +1,5 @@
 import { db } from "./app";
+import { reconcileRefunds } from "./refunds";
 import { runPayouts } from "./payouts";
 
 const holder = globalThis as { __sleakfixPayoutTimer?: ReturnType<typeof setInterval> };
@@ -21,6 +22,7 @@ export function startPayoutTimer(): void {
     busy = true;
     try {
       await runPayouts(db(), { now: Date.now() });
+      await reconcileRefunds(db(), Date.now());
     } catch (error) {
       console.error("[payouts] couldn't look at payouts", error);
     } finally {

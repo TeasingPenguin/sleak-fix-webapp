@@ -47,12 +47,13 @@ export function bookedVisit(job: JobRow): { at: number; day: string; time: strin
 /* ---------------------------------- calendars ---------------------------------- */
 
 /** What goes in either side's calendar. Both are allowed the address: it is the customer's own, and the tradesman has the job. */
-function entryFor(job: JobRow, viewer: StartParty): CalendarEntry | null {
+function entryFor(job: JobRow, viewer: StartParty, db?: Db): CalendarEntry | null {
   const visit = bookedVisit(job);
   if (!visit) return null;
   return {
     uid: `${job.id}-${viewer}@sleakfix.com`,
     at: visit.at,
+    minutes: (db?.prepare("SELECT minutes FROM slots WHERE job=?").get(job.id) as { minutes: number } | undefined)?.minutes,
     changedAt: visit.agreedAt,
     title: `${BRAND.name}: ${job.title}`,
     details: `${viewer === "customer" ? "Your tradesman arrives" : "Arrive"} at ${visit.time}. Job ${job.ref}. Check ${BRAND.name} for any changes: this entry doesn't update by itself.`,
@@ -61,14 +62,14 @@ function entryFor(job: JobRow, viewer: StartParty): CalendarEntry | null {
 }
 
 /** The two ways to save a visit: Google's own page, and a file for every other calendar. `file` is where this viewer gets theirs. */
-export function calendarFor(job: JobRow, viewer: StartParty, file: string): { google: string; file: string } | null {
-  const entry = entryFor(job, viewer);
+export function calendarFor(job: JobRow, viewer: StartParty, file: string, db?: Db): { google: string; file: string } | null {
+  const entry = entryFor(job, viewer, db);
   return entry ? { google: googleCalendarUrl(entry), file } : null;
 }
 
 /** The calendar file itself, as a download. The caller has already checked whose it is. */
-export function calendarResponse(job: JobRow, viewer: StartParty): Response {
-  const entry = entryFor(job, viewer);
+export function calendarResponse(job: JobRow, viewer: StartParty, db?: Db): Response {
+  const entry = entryFor(job, viewer, db);
   if (!entry) throw notFound("There's no booked visit to add.");
   return new Response(calendarFile(entry), {
     headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="${job.ref}.ics"`, "cache-control": "private, no-store" },

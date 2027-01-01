@@ -1,3 +1,4 @@
+import { checkSlot } from "./schedule";
 import { formatIsoDay } from "@/lib/format";
 import { addDays, isIsoDay, ukDay } from "@/lib/late";
 import { isClockTime, ukMoment, visitWords } from "@/lib/visit";
@@ -44,7 +45,7 @@ function checkWhen(job: JobRow, day: string, time: string, now: number): void {
 /** What either side is told. `you` says whether the suggestion is the viewer's own. */
 export function startFor(db: Db, job: JobRow, viewer: StartParty, calendarFileUrl: string): StartDTO | null {
   if (!open(job) || customerToConfirm(db, job)) return null;
-  return { on: job.start_on, time: job.start_time, agreed: job.start_agreed_at !== null, yours: job.start_by === viewer, calendar: calendarFor(job, viewer, calendarFileUrl) };
+  return { on: job.start_on, time: job.start_time, agreed: job.start_agreed_at !== null, yours: job.start_by === viewer, calendar: calendarFor(job, viewer, calendarFileUrl, db) };
 }
 
 /** A day and an arrival time, as they are in the UK. */
@@ -77,14 +78,7 @@ export function agreeStart(db: Db, jobId: string, by: StartParty, saw: When, now
     if (job.start_agreed_at !== null) return job;
     if (job.start_by === by) throw conflict("You suggested this time. The other side has to agree to it.", "your_own");
     checkWhen(job, saw.day, saw.time, now);
-    if (
-      db
-        .prepare(
-          "SELECT 1 FROM jobs other JOIN quotes q ON q.id=other.awarded_quote_id WHERE other.id!=? AND other.status='in_progress' AND other.start_agreed_at IS NOT NULL AND other.start_on=? AND other.start_time=? AND q.tradesman_id=(SELECT tradesman_id FROM quotes WHERE id=?)",
-        )
-        .get(jobId, saw.day, saw.time, job.awarded_quote_id)
-    )
-      throw conflict("This tradesperson already has a visit at that time. Suggest another time.", "visit_clash");
+    checkSlot(db, jobId, saw.day, saw.time);
     db.prepare("UPDATE jobs SET start_agreed_at = ?, updated_at = ? WHERE id = ?").run(now, now, jobId);
     logEvent(db, { type: "job.start_agreed", actor, jobId, summary: `${job.ref} visit agreed: ${visitWords(saw.day, saw.time)}` }, now);
     return requireJob(db, jobId);

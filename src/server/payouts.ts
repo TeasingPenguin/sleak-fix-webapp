@@ -1,3 +1,4 @@
+import { outstandingRefund } from "./refunds";
 import {ukMoment} from "@/lib/visit";
 import {authorised,caseOpen} from "./payments";
 import { formatDay, formatPence } from "@/lib/format";
@@ -233,6 +234,7 @@ export function payoutReview(db:Db,job:JobRow,now:number){
  if(caseOpen(db,job.id))return "Review the open case first.";
  if(!authorised(db,job))return "The charge is higher than the approved price.";
  if(job.start_on&&job.start_time&&job.start_agreed_at&&ukMoment(job.start_on,job.start_time)>now)return "The agreed visit is still in the future.";
+ if (outstandingRefund(db, job.id)) return "A refund is awaiting review or confirmation.";
  if(db.prepare("SELECT 1 FROM refunds WHERE job_id=?").get(job.id))return "A refund was recorded. Review the invoice and settle it manually.";
  if(db.prepare("SELECT 1 FROM trade_payouts WHERE job_id=? AND (status='sent' OR (unclear=1 AND status='failed'))").get(job.id))return "Reconcile the previous transfer first.";
 }

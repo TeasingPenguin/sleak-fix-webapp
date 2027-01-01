@@ -1,5 +1,7 @@
+import { pushHttp } from "./push";
+import { resolutionHttp } from "./resolution";
 import type { NextRequest } from "next/server";
-import { db } from "./app";
+import { db, secret } from "./app";
 import { actionSchema, chatAction } from "./inbox";
 import { json, readJson } from "./http";
 import { inboxView, type ChatActor } from "./views";
@@ -8,6 +10,8 @@ import { closeOpenCard } from "./payments";
 // Stream invalidations only. Each fetch rechecks the current session and job membership.
 export async function chatHttp(req: NextRequest, actor: ChatActor) {
   const database = db();
+  if (req.nextUrl.searchParams.has("push")) return pushHttp(req, database, actor, secret());
+  if (req.nextUrl.searchParams.has("reviews")) return resolutionHttp(req, database, actor);
   if (req.method === "POST") {
     const x = await readJson(req, actionSchema);
     const result = chatAction(database, actor, x, Date.now());

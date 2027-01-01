@@ -12,11 +12,13 @@ async function signedInTradesman(baseURL: string, trade: Tradesman): Promise<API
 }
 
 test("nothing in the admin API answers without the admin's session", async ({ request }) => {
-  const reads = ["/api/admin/feed", "/api/admin/links", "/api/admin/tradesmen", "/api/admin/activity", "/api/admin/geo?postcode=M1%201AE", "/api/admin/media/anything"];
+  const reads = ["/api/admin/feed", "/api/admin/operations", "/api/staff/operations", "/api/admin/inbox?push=1", "/api/admin/inbox?reviews=1", "/api/admin/links", "/api/admin/tradesmen", "/api/admin/activity", "/api/admin/geo?postcode=M1%201AE", "/api/admin/media/anything"];
   for (const url of reads) expect((await request.get(url)).status(), url).toBe(401);
 
   const writes: [string, string][] = [
     ["post", "/api/admin/jobs"],
+    ["post", "/api/admin/operations"],
+    ["post", "/api/staff/operations"],
     ["patch", "/api/admin/jobs/anything"],
     ["delete", "/api/admin/jobs/anything"],
     ["post", "/api/admin/jobs/anything/award"],

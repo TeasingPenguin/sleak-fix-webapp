@@ -843,6 +843,35 @@ const MIGRATIONS: string[] = [
   CREATE TABLE travel(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,quote_id TEXT,state TEXT,at INTEGER);
 
   `,
+  // Operations are additive. Existing staff keep customer support access only.
+  `
+  ALTER TABLE staff ADD COLUMN role TEXT NOT NULL DEFAULT 'support';
+  ALTER TABLE staff ADD COLUMN region TEXT NOT NULL DEFAULT '';
+  ALTER TABLE work_photos ADD COLUMN upload_id TEXT;
+  CREATE UNIQUE INDEX work_attempt ON work_photos(job_id,tradesman_id,phase,upload_id);
+  CREATE TABLE ops_log(id INTEGER PRIMARY KEY, actor TEXT, activity TEXT, subject TEXT, detail TEXT, at INTEGER);
+  CREATE TABLE qualifications(id TEXT PRIMARY KEY, trade TEXT REFERENCES tradesmen(id) ON DELETE CASCADE,name TEXT,reference TEXT,expiry TEXT,passed INTEGER,reviewer TEXT,at INTEGER);
+  CREATE TABLE crews(id TEXT PRIMARY KEY,trade TEXT NOT NULL REFERENCES tradesmen(id) ON DELETE CASCADE,name TEXT,van TEXT,UNIQUE(trade,name));
+  CREATE TABLE holidays(id TEXT PRIMARY KEY,trade TEXT REFERENCES tradesmen(id) ON DELETE CASCADE,crew TEXT,first TEXT,last TEXT);
+  CREATE TABLE slots(job TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,quote TEXT,crew TEXT,minutes INTEGER,travel INTEGER);
+  CREATE TRIGGER new_assignment AFTER UPDATE OF awarded_quote_id ON jobs WHEN OLD.awarded_quote_id IS NOT NEW.awarded_quote_id BEGIN DELETE FROM slots WHERE job=NEW.id; END;
+  CREATE TABLE ad_spend(day TEXT,source TEXT,cost INTEGER,PRIMARY KEY(day,source));
+  CREATE TABLE refund_requests(id TEXT PRIMARY KEY,job TEXT REFERENCES jobs(id) ON DELETE RESTRICT,payment TEXT,amount INTEGER,reason TEXT,requester TEXT,approver TEXT,status TEXT,provider TEXT UNIQUE,created INTEGER,sent INTEGER,updated INTEGER,reconciliation TEXT);
+  CREATE UNIQUE INDEX one_refund ON refund_requests(job) WHERE status IN ('requested','sending','pending','uncertain');
+  CREATE TABLE sanctions(id INTEGER PRIMARY KEY,viewer TEXT,kind TEXT,reason TEXT,at INTEGER,until_at INTEGER,reviewed INTEGER,appeal TEXT,decision TEXT);
+  CREATE INDEX viewer_sanctions ON sanctions(viewer,at);
+  CREATE TABLE cases(id TEXT PRIMARY KEY,job TEXT REFERENCES jobs(id) ON DELETE CASCADE,quote TEXT,customer TEXT,owner TEXT,opened INTEGER,due INTEGER,outcome TEXT,decision TEXT,closed INTEGER);
+  CREATE UNIQUE INDEX active_case ON cases(job) WHERE closed IS NULL;
+  INSERT INTO cases SELECT j.id,j.id,j.awarded_quote_id,j.customer_account_id,'Admin',i.opened,i.opened+604800000,NULL,NULL,NULL FROM jobs j JOIN job_issues i ON i.job_id=j.id WHERE i.resolved IS NULL;
+  CREATE TABLE case_notes(id TEXT PRIMARY KEY,case_id TEXT REFERENCES cases(id) ON DELETE CASCADE,author TEXT,body TEXT,image BLOB,at INTEGER);
+  CREATE TABLE push_clients(endpoint TEXT PRIMARY KEY,viewer TEXT,subscription TEXT,prefs TEXT,cursor INTEGER,created INTEGER);
+  CREATE TABLE push_events(id INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT REFERENCES jobs(id) ON DELETE CASCADE,channel TEXT,sender TEXT,kind TEXT);
+  CREATE TRIGGER push_line AFTER INSERT ON messages WHEN NEW.blocked=0 BEGIN
+    INSERT INTO push_events(job,channel,sender,kind) SELECT NEW.job_id,NEW.channel,NEW.sender,CASE WHEN NEW.sender!='system' THEN 'messages' WHEN NEW.channel='desk' THEN 'billing' WHEN NEW.body LIKE '%price%' THEN 'prices' ELSE 'visits' END FROM jobs WHERE id=NEW.job_id AND is_demo=0;
+  END;
+  CREATE TRIGGER push_job AFTER INSERT ON jobs WHEN NEW.status='open' AND NEW.is_demo=0 BEGIN INSERT INTO push_events(job,kind) VALUES(NEW.id,'leads'); END;
+  CREATE TRIGGER push_open AFTER UPDATE OF status ON jobs WHEN OLD.status!='open' AND NEW.status='open' AND NEW.is_demo=0 BEGIN INSERT INTO push_events(job,kind) VALUES(NEW.id,'leads'); END;
+  `,
 ];
 
 export type BioCheckRow = {

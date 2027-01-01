@@ -443,6 +443,7 @@ export function tradeFeed(db: Db, tradesman: TradesmanRow, now: number, access: 
         toAgree: won && tradesmanToConfirm(db, job),
         // Not why, and not how the customer is paying: only the day.
         notBefore: won && job.status !== "completed" ? noWorkBefore(job, today) : null,
+        dispatch: won ? dispatchFor(db, job.id) : null,
         work: won
           ? {
               before: (work.get(job.id) ?? []).filter((p) => p.phase === "before" && p.tradesman_id === tradesman.id).map((p) => workPhotoDTO(p, `${base}/jobs/${job.id}/photos`)),
@@ -786,7 +787,12 @@ export function inboxView(db: Db, actor: ChatActor, only?: string): import("@/li
 }
 
 export function staffView(db: Db) {
-  return (db.prepare("SELECT id,name FROM staff WHERE active=1 ORDER BY name").all() as { id: string; name: string }[]).map((s) => ({ id: s.id, name: s.name }));
+  return (db.prepare("SELECT id,name,role,region FROM staff WHERE active=1 ORDER BY name").all() as import("@/lib/operations").Operator[]).map((s) => ({
+    id: s.id,
+    name: s.name,
+    role: s.role,
+    region: s.region,
+  }));
 }
 
 // The admin can follow the job across reassignments and closed offers. The active
@@ -806,4 +812,245 @@ export function adminHistory(db:Db,job:string,before=Number.MAX_SAFE_INTEGER):im
     return {id:r.id,at:r.created_at,author:from==="trade"?trade:from==="customer"?"Customer":from==="system"?"Job update":"Sleak Fix",trade,body:r.body,system:from==="system",blocked:!!r.blocked,previousCustomer:!!r.previous};
   });
   return {entries,before:rows.length>50?entries[49].id:null};
+}
+
+import type { Figures, Operations, Operator, MoneyRow } from "@/lib/operations";
+import { boardMoney } from "@/lib/job-pipelines";
+import { addDays } from "@/lib/late";
+import { safeUrl } from "./proofs";
+
+function dispatchFor(db: Db, job: string) {
+  const row = db
+    .prepare("SELECT coalesce(c.name,'') AS crew, coalesce(c.van,'') AS van,s.minutes,s.travel FROM slots s LEFT JOIN crews c ON c.id=s.crew WHERE s.job=?")
+    .get(job) as { crew: string; van: string; minutes: number; travel: number } | undefined;
+  return row ? { crew: row.crew, van: row.van, minutes: row.minutes, travel: row.travel } : null;
+}
+
+// Staff receive a positive list of fields for their own queue, never the admin feed.
+export function operationsView(db: Db, actor: Operator, now: number): Operations {
+  const role = actor.role,
+    admin = role === "admin",
+    out: Operations = { role };
+  if (role === "support") return out;
+  if (admin || role === "verification") {
+    out.checks = [];
+    out.directory = [];
+    out.qualifications = (
+      db.prepare("SELECT trade,name,reference,expiry,passed,reviewer,at FROM qualifications ORDER BY at DESC").all() as NonNullable<Operations["qualifications"]>
+    ).map(({ trade, name, reference, expiry, passed, reviewer, at }) => ({ trade, name, reference, expiry, passed: !!passed, reviewer, at, expired: expiry < ukDay(now) }));
+    for (const t of db.prepare("SELECT * FROM tradesmen WHERE active=1").all() as import("./db").TradesmanRow[]) {
+      out.directory.push({ id: t.id, name: t.business_name || t.name });
+      const links = linksFor(db, t.id);
+      for (const c of checksFor(db, t, now).filter((c) => c.state === "waiting")) {
+        const link = links.find((l) => l.kind === c.what);
+        out.checks.push({ id: t.id, name: t.business_name || t.name, kind: c.what, url: safeUrl(link?.url ?? ""), seen: c.seen });
+      }
+    }
+    if (!admin) return out;
+  }
+  const jobs = adminFeed(db, now).jobs.filter((j) => role !== "regional" || j.outcode.toUpperCase() === actor.region);
+  if (admin || role === "dispatch" || role === "regional") {
+    const slots = jobs
+      .filter((j) => ["open", "awarded", "in_progress"].includes(j.status))
+      .map((j) => {
+        const active = j.quotes.find((q) => q.id === j.awardedQuoteId)?.tradesman;
+        const info = db.prepare("SELECT crew,minutes,travel FROM slots WHERE job=?").get(j.id) as { crew: string; minutes: number; travel: number } | undefined;
+        return {
+          job: j.id,
+          title: j.title,
+          ref: j.ref,
+          town: j.town,
+          status: j.status,
+          trade: active?.id ?? "",
+          crew: info?.crew ?? "",
+          minutes: info?.minutes ?? 60,
+          travel: info?.travel ?? 0,
+          day: j.start?.on ?? "",
+          time: j.start?.time ?? "",
+          agreed: !!j.start?.agreed,
+          quotes: j.quotes.filter((q) => q.status === "submitted").map((q) => ({ id: q.id, name: q.tradesman?.businessName || q.tradesman?.name || "Trade" })),
+        };
+      });
+    const visible = (id: string) => role !== "regional" || slots.some((s) => s.trade === id);
+    const trades = (db.prepare("SELECT id,name,business_name FROM tradesmen WHERE active=1 ORDER BY name").all() as { id: string; name: string; business_name: string }[])
+      .filter((t) => visible(t.id))
+      .map((t) => ({ id: t.id, name: t.business_name || t.name }));
+    const crews = (db.prepare("SELECT id,trade,name,van FROM crews").all() as { id: string; trade: string; name: string; van: string }[])
+      .filter((c) => visible(c.trade))
+      .map(({ id, name, trade, van }) => ({ id, name, trade, van }));
+    const holidays = (db.prepare("SELECT id,trade,crew,first,last FROM holidays").all() as { id: string; trade: string; crew: string; first: string; last: string }[])
+      .filter((h) => visible(h.trade))
+      .map(({ id, trade, crew, first, last }) => ({ id, trade, crew, first, last }));
+    out.calendar = { slots, trades, crews, holidays };
+  }
+  if (admin || role === "finance") {
+    out.money = jobs
+      .filter((j) => !j.isDemo && (j.invoice || j.bill.asked || j.bill.paidPence))
+      .map((j) => {
+        const payments = (
+          db
+            .prepare("SELECT id,amount_pence AS amount FROM customer_payments WHERE job_id=? AND status='paid' AND method='card' AND payment_ref LIKE 'pi_%'")
+            .all(j.id) as MoneyRow["payments"]
+        ).map(({ id, amount }) => ({ id, amount }));
+        const requests = (
+          db.prepare("SELECT id,amount,reason,status,requester,provider,reconciliation FROM refund_requests WHERE job=? ORDER BY created DESC").all(j.id) as MoneyRow["requests"]
+        ).map(({ id, amount, reason, status, requester, provider, reconciliation }) => ({ id, amount, reason, status, requester, provider, reconciliation }));
+        return {
+          id: j.id,
+          ref: j.ref,
+          title: j.title,
+          received: j.bill.paidPence,
+          refunded: j.refunded ?? 0,
+          owed: j.invoice?.status === "due" ? j.invoice.totalPence : 0,
+          paidTrade: j.invoice?.status === "paid" ? j.invoice.totalPence : 0,
+          debt: j.bill.duePence,
+          payments,
+          requests,
+        };
+      });
+    out.stats = businessFigures(db, jobs, now);
+  }
+  if (admin)
+    out.audit = (db.prepare("SELECT actor,activity,subject,detail,at FROM ops_log ORDER BY id DESC LIMIT 150").all() as NonNullable<Operations["audit"]>).map(
+      ({ actor, activity, subject, detail, at }) => ({ actor, activity, subject, detail, at }),
+    );
+  return out;
+}
+function emptyFigures(): Figures {
+  return { jobs: 0, converted: 0, acquired: 0, revenue: 0, profit: 0, debt: 0, owed: 0, spend: 0, quoteHours: 0, quoted: 0, atRisk: 0, paid: 0 };
+}
+import { customersFrom } from "@/lib/person-jobs";
+export function businessFigures(db: Db, jobs: import("@/lib/types").AdminJob[], now: number) {
+  const groups: Record<string, Record<string, Figures>> = {};
+  const group = (k: string, name: string) => ((groups[k] ??= Object.create(null))[name] ??= emptyFigures());
+  const today = ukDay(now),
+    week = addDays(today, -((new Date(today).getUTCDay() + 6) % 7));
+  const summary = emptyFigures(),
+    risks: string[] = [],
+    upcoming: string[] = [];
+  const totals = { today: 0, week: 0, month: 0 };
+  function cash(at: number, n: number) {
+    const d = ukDay(at);
+    if (d > today) return;
+    if (d === today) totals.today += n;
+    if (d >= week) totals.week += n;
+    if (d.slice(0, 7) === today.slice(0, 7)) totals.month += n;
+    group("Cash by month", d.slice(0, 7)).paid += n;
+  }
+  // Attribute a customer once, to their earliest retained award, even across several jobs.
+  const acquired = new Set<string>();
+  for (const record of customersFrom(jobs.filter((j) => !j.isDemo && !!j.awardedQuoteId))) {
+    const first = record.jobs.reduce((a, b) => ((a.acceptedAt ?? a.createdAt) < (b.acceptedAt ?? b.createdAt) ? a : b));
+    acquired.add(first.id);
+  }
+  for (const j of jobs) {
+    if (j.isDemo) continue;
+    const m = boardMoney([j]),
+      winner = j.quotes.find((q) => q.id === j.awardedQuoteId)?.tradesman;
+    const first = Math.min(...j.quotes.map((q) => q.createdAt)),
+      risk =
+        j.status !== "archived" && (j.bill.daysLate > 0 || !!j.issueOpen || !!j.cancel || j.payout?.state === "failed" || (j.status === "open" && now - j.createdAt > 86400000));
+    if (risk) risks.push(j.ref + " · " + j.title);
+    if (m.owed)
+      upcoming.push(
+        j.ref +
+          " · " +
+          (winner?.businessName || winner?.name || "Supplier") +
+          " · £" +
+          (m.owed / 100).toFixed(2) +
+          " · " +
+          ukDay(j.payout?.dueAt ?? j.statusChangedAt + 14 * 86400000),
+      );
+    const buckets = [
+      summary,
+      group("Source", j.followup?.source || j.origin.keyName || j.origin.how),
+      group("Trade", j.category),
+      group("Area", j.town || j.outcode),
+      group("Enquiries by month", ukDay(j.createdAt).slice(0, 7)),
+    ];
+    if (winner) buckets.push(group("Tradesperson", winner.businessName || winner.name));
+    for (const b of buckets) {
+      b.jobs++;
+      b.converted += Number(!!j.awardedQuoteId);
+      b.acquired += Number(acquired.has(j.id));
+      b.atRisk += Number(risk);
+      b.owed += m.owed;
+      b.debt += m.outstanding;
+      b.profit += m.gross;
+      b.paid += j.bill.paidPence - (j.refunded ?? 0);
+      if (j.status === "completed")
+        b.revenue += Math.max(
+          0,
+          (j.bill.pricePence ?? 0) + j.bill.lateFeePence - Math.max(0, (j.refunded ?? 0) - Math.max(0, j.bill.paidPence - (j.bill.pricePence ?? 0) - j.bill.lateFeePence)),
+        );
+      if (Number.isFinite(first)) {
+        b.quoteHours += Math.max(0, first - j.createdAt) / 3600000;
+        b.quoted++;
+      }
+    }
+  }
+  for (const r of db
+    .prepare(
+      "SELECT p.paid_at AS at,p.amount_pence AS amount FROM customer_payments p JOIN jobs j ON j.id=p.job_id WHERE j.is_demo=0 AND p.status='paid' UNION ALL SELECT r.at,-r.amount FROM refunds r JOIN jobs j ON j.id=r.job_id WHERE j.is_demo=0",
+    )
+    .all() as { at: number; amount: number }[])
+    cash(r.at, r.amount);
+  for (const r of db.prepare("SELECT source,cost FROM ad_spend").all() as { source: string; cost: number }[]) {
+    summary.spend += r.cost;
+    group("Source", r.source).spend += r.cost;
+  }
+  return { groups, summary, risks, upcoming, ...totals };
+}
+
+import type { CaseFile, Review } from "@/lib/resolution";
+export function caseView(db: Db, a: ChatActor, only?: string): CaseFile[] {
+  if (a.role === "staff") {
+    const queue = db
+      .prepare("SELECT c.id,c.job,j.title,j.ref,c.owner,c.due,c.opened FROM cases c JOIN jobs j ON j.id=c.job WHERE c.closed IS NULL AND (? IS NULL OR c.id=?) ORDER BY c.due")
+      .all(only ?? null, only ?? null) as CaseFile[];
+    return queue.map(({ id, job, title, ref, owner, due, opened }) => ({ id, job, title, ref, owner, due, opened, closed: null, decision: "", outcome: "", notes: [] }));
+  }
+  const rows = db
+    .prepare(
+      `SELECT c.*,j.title,j.ref FROM cases c JOIN jobs j ON j.id=c.job LEFT JOIN quotes q ON q.id=c.quote WHERE (? IS NULL OR c.id=?) AND (? OR (c.customer=? AND j.customer_account_id=c.customer) OR q.tradesman_id=?) ORDER BY (c.closed IS NOT NULL),c.due`,
+    )
+    .all(only ?? null, only ?? null, +(a.role === "admin"), a.role === "customer" ? a.id : null, a.role === "trade" ? a.id : null) as CaseFile[];
+  const agreements = a.role === "admin" ? agreementsByJob(db, [...new Set(rows.map((c) => c.job))]) : undefined;
+  return rows.map((c) => {
+    const notes = db
+      .prepare("SELECT id,author,body,image IS NOT NULL photo,at FROM case_notes WHERE case_id=? AND (? OR author=? OR author='admin') ORDER BY at")
+      .all(c.id, +(a.role === "admin"), a.role + ":" + a.id) as { id: string; author: string; body: string; photo: number; at: number }[];
+    return {
+      agreements: agreements?.get(c.job),
+      id: c.id,
+      job: c.job,
+      title: c.title,
+      ref: c.ref,
+      owner: a.role === "trade" || a.role === "customer" ? "Sleak Fix" : c.owner,
+      due: c.due,
+      opened: c.opened,
+      closed: c.closed,
+      outcome: a.role === "trade" && c.outcome !== "Remedial work" ? "Case closed" : (c.outcome ?? ""),
+      decision: a.role === "trade" ? "" : (c.decision ?? ""),
+      notes: notes.map((n) => ({ id: n.id, by: n.author.split(":")[0], body: n.body, photo: !!n.photo, at: n.at })),
+    };
+  });
+}
+export function conductView(db: Db, a: ChatActor): Review[] {
+  const rows = db
+    .prepare(
+      `SELECT s.*,coalesce(t.name,c.name,s.viewer) person FROM sanctions s LEFT JOIN tradesmen t ON s.viewer='trade:'||t.id LEFT JOIN accounts c ON s.viewer='customer:'||c.id WHERE ? OR s.viewer=? ORDER BY s.id DESC`,
+    )
+    .all(+(a.role === "admin"), a.role + ":" + a.id) as (Review & { until_at: number | null })[];
+  return rows.map((s) => ({
+    id: s.id,
+    person: a.role === "admin" ? s.person : undefined,
+    kind: s.kind,
+    reason: s.reason,
+    at: s.at,
+    until: s.until_at,
+    appeal: s.appeal ?? "",
+    decision: s.decision ?? "",
+    reviewed: s.reviewed,
+  }));
 }

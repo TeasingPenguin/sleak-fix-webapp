@@ -234,10 +234,30 @@ permanent attacks in the suite:
   copy of the app that runs today.
 - **Floods are the proxy's job.** The app caps what it will read (128 KB for a form, the
   photo and video limits for files), and leaves volume to Cloudflare in front of it.
-- **There is one admin passcode and no staff sign-ins**, so the activity list can't say
-  which person did something as the admin.
+- **The owner has one passcode.** Named staff use a separate session. Their role and
+  postcode district are read from the active staff record on each request. The owner
+  account is recorded as Super admin, so do not share its passcode.
 - **A person looking at two photos is not an identity service.** The ID tick proves that
   somebody has a document with that face on it, not that the document is real.
+
+## Operations and device data
+
+- Staff endpoints check both the role and the action. Only the owner can open ID or
+  insurance files, direct conversations and the full evidence for a case. Support can
+  route complaints. Verification can check public listings and record registry checks.
+  Finance cannot authorise a transfer or refund.
+- Web Push uses a per-installation signing key and encrypted subscriptions. Only a
+  digest of the endpoint is indexed. Delivery rechecks membership and skips read
+  messages. Alerts contain a category and a fixed destination. The service worker
+  caches no pages. Switch off alerts before handing a device to someone else.
+- Pending work photos use browser storage and an encryption key derived from the
+  current trade link. This protects the stored copy alone. Anyone controlling a
+  signed-in browser can still act as its user. Retry IDs are scoped to the trade,
+  job and phase. Case photos are re-encoded and encrypted separately on the server.
+- A Stripe refund is claimed before the request. A lost response is reconciled by
+  reading Stripe with the original payment intent and request ID. Only matching
+  confirmed amounts enter the ledger. A background check can never send a refund.
+  If confirmation stays unavailable, keep the hold and investigate in Stripe.
 
 ## Reporting a problem
 

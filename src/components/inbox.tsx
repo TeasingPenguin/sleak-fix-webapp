@@ -1,14 +1,21 @@
 "use client";
+import { PushControl } from "./push-control";
 import { useEffect, useRef, useState } from "react";
 import { Bell, ChevronLeft, MessageCircle, Send, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { journeys, type Room, type ChatRole } from "@/lib/inbox";
 import { api, errorMessage } from "@/lib/client/api";
 import { formatPence, parsePounds } from "@/lib/format";
+import { Resolution } from "./resolution";
+import { penalties } from "@/lib/resolution";
 import { Support } from "./support";
 import { Dialog } from "./ui/dialog";
 
 const actions = {
+  warning: [penalties.warning, "Explain the warning to the person."],
+  week: [penalties.week, "Record the evidence and both responses. Your reasons will be visible to this person."],
+  investigate: [penalties.investigate, "Explain why the account is under review. Existing jobs and payments stay available."],
+  remove: [penalties.remove, "Only after documented evidence and hearing both sides. Explain the final decision."],
   flag: ["Report message", "Tell Sleak Fix about a request for private contact or payment. Only support can read this."],
   followup: ["Follow-up", "For the admin only"],
   report: ["Report a problem", "What went wrong? Collection pauses for review."],
@@ -103,6 +110,10 @@ export function Inbox({ base, role }: { base: string; role: ChatRole }) {
       }
     };
     reload.current = load;
+    if (new URLSearchParams(location.search).has("inbox"))
+      queueMicrotask(() => {
+        if (active) show(true);
+      });
     const events = typeof EventSource === "undefined" ? null : new EventSource(url + "?watch=1");
     if (events) {
       events.onmessage = load;
@@ -214,6 +225,8 @@ export function Inbox({ base, role }: { base: string; role: ChatRole }) {
           </header>
           {!room ? (
             <>
+              <PushControl url={url} trade={role === "trade"} />
+              <Resolution url={url} staff={role === "staff"} admin={role === "admin"} refresh={() => reload.current()} />
               {open && typeof window !== "undefined" && "Notification" in window && (
                 <button
                   type="button"
@@ -313,6 +326,23 @@ export function Inbox({ base, role }: { base: string; role: ChatRole }) {
                         <button type="button" className="mt-2 block text-[11px] text-zinc-500 underline" onClick={() => edit({ kind: "flag", id: m.id, room: current })}>
                           Report message
                         </button>
+                      )}
+                      {(m.blocked || m.report) && role === "admin" && (
+                        <select
+                          aria-label="Review conduct"
+                          value=""
+                          className={button + " mt-2 block w-full"}
+                          onChange={(e) => {
+                            if (e.target.value) edit({ kind: e.target.value as Panel["kind"], id: m.id, room: current });
+                          }}
+                        >
+                          <option value="">Review conduct…</option>
+                          {Object.entries(penalties).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
                       )}
                       {(m.blocked || m.report) && role === "admin" && (
                         <button className={button + " mt-2 block"} onClick={() => edit({ kind: m.restricted ? "restore" : "restrict", id: m.id, room: current })}>

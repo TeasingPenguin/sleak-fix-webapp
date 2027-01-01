@@ -1,3 +1,4 @@
+import { checkNewWork } from "./conduct";
 import { ukDay } from "@/lib/late";
 import { VAT_MODE_IDS, type VatMode } from "@/lib/categories";
 import { formatPence } from "@/lib/format";
@@ -79,6 +80,7 @@ export function submitQuote(
   now: number,
 ): QuoteRow {
   const { job, tradesman, input, by } = args;
+  checkNewWork(db, "trade:" + tradesman.id, now);
   if (!tradesman.active) throw forbidden("This tradesman's access has been switched off.");
   if (job.status !== "open") {
     throw conflict(job.status === "paused" ? "This job is on hold, so prices can't be changed right now." : "This job is no longer open for prices.", "job_closed");
@@ -226,6 +228,8 @@ export function awardQuote(db: Db, jobId: string, quoteId: string, now: number, 
   const job = requireJob(db, jobId);
   const quote = getQuote(db, quoteId);
   if (!quote || quote.job_id !== jobId) throw notFound("That price isn't on this job.");
+  checkNewWork(db, "trade:" + quote.tradesman_id, now);
+  if (job.customer_account_id) checkNewWork(db, "customer:" + job.customer_account_id, now);
   const byCustomer = agreement.by === "customer";
   const actor = agreement.by === "customer" ? (agreement.pressedBy ?? "customer") : "admin";
   if (job.status !== "open" && job.status !== "paused") {

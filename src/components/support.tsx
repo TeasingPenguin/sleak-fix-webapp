@@ -1,9 +1,10 @@
 "use client";
+import { roles } from "@/lib/operations";
 import { useState } from "react";
 import { api, errorMessage } from "@/lib/client/api";
 import { toast } from "sonner";
 const field = "block rounded-lg border border-zinc-200 p-2 text-sm w-full";
-type Agent = { name: string; id: string };
+type Agent = { role: string; region: string; name: string; id: string };
 export function Support({ manage = false }: { manage?: boolean }) {
   const [staff, list] = useState<Agent[]>([]);
   const submit = async (body?: unknown) => {
@@ -25,8 +26,8 @@ export function Support({ manage = false }: { manage?: boolean }) {
       }}
       className="rounded-xl bg-white p-3 text-sm"
     >
-      <summary className="cursor-pointer font-semibold">{manage ? "Manage support staff" : "Staff sign in"}</summary>
-      <p className="my-2 text-xs text-zinc-600">Customer support conversations only · /staff</p>
+      <summary className="cursor-pointer font-semibold">{manage ? "Manage staff" : "Staff sign in"}</summary>
+      <p className="my-2 text-xs text-zinc-600">Each staff account signs in at /staff</p>
       <form
         className="space-y-2"
         onSubmit={(e) => {
@@ -35,6 +36,18 @@ export function Support({ manage = false }: { manage?: boolean }) {
           e.currentTarget.reset();
         }}
       >
+        {manage && (
+          <>
+            <select className={field} name="role" aria-label="Staff role">
+              {roles.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+            <input className={field} name="region" maxLength={5} placeholder="Postcode district for regional managers" />
+          </>
+        )}
         <input className={field} autoComplete="username" required minLength={3} name="name" placeholder="Staff name" />
         <input
           className={field}
@@ -45,7 +58,7 @@ export function Support({ manage = false }: { manage?: boolean }) {
           minLength={14}
           placeholder="Password · 14 characters or more"
         />
-        <button className="rounded-lg bg-zinc-900 px-3 py-2 text-white">{manage ? "Add support account" : "Sign in"}</button>
+        <button className="rounded-lg bg-zinc-900 px-3 py-2 text-white">{manage ? "Add staff account" : "Sign in"}</button>
       </form>
       {staff.map((s) => (
         <button
@@ -55,7 +68,7 @@ export function Support({ manage = false }: { manage?: boolean }) {
             if (confirm("Disable access for " + s.name + "?")) void submit({ disable: s.id });
           }}
         >
-          Disable {s.name}
+          Disable {s.name} · {s.role} {s.region}
         </button>
       ))}
     </details>
