@@ -30,7 +30,7 @@ const ENV = { STRIPE_SECRET_KEY: "rk_test_unit" };
 const ORIGIN = "https://sleakfix.example";
 
 /** A finished job the customer accepted themselves at £133, with the tradesman on £95. */
-function finished(db: Db, accept: typeof ACCEPTED | { payingAs: "business"; ticked: string[] } = ACCEPTED) {
+function finished(db: Db, accept: typeof ACCEPTED | { payingAs: "business"; ticked: string[] } = {...ACCEPTED,ticked:ACCEPTED.ticked.map(t=>t==="wait"?"early":t)}) {
   const { link, job } = usedLink(db);
   const dan = addTradesman(db).row;
   const quote = addQuote(db, job, dan);

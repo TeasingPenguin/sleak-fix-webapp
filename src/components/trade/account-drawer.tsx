@@ -168,7 +168,9 @@ function Invoices({ view, base, refresh }: { view: TradeAccountView; base: strin
             <ReceiptText className="size-5" />
           </span>
           <p className="mt-3 text-sm font-semibold text-zinc-900">No invoices yet</p>
-          <p className="mt-1 max-w-[34ch] text-[13px] leading-relaxed text-zinc-500">When you finish a job, the price you agreed shows up here. You can then upload your invoice or have one made for you.</p>
+          <p className="mt-1 max-w-[34ch] text-[13px] leading-relaxed text-zinc-500">
+            When you finish a job, the price you agreed shows up here. You can then upload your invoice or have one made for you.
+          </p>
         </div>
       ) : (
         <ul className="space-y-3">
@@ -202,7 +204,11 @@ function Invoices({ view, base, refresh }: { view: TradeAccountView; base: strin
                   <div>
                     <p className="text-2xl font-semibold tabular-nums leading-none tracking-tight text-zinc-900">{formatPence(invoice.totalPence)}</p>
                     <p className="mt-1 text-[12px] text-zinc-500">
-                      {invoice.vatMode === "none" ? VAT_MODES.none.label : invoice.vatMode === "plus" ? `${formatPence(invoice.netPence)} plus ${formatPence(invoice.vatPence)} VAT` : `Includes ${formatPence(invoice.vatPence)} VAT`}
+                      {invoice.vatMode === "none"
+                        ? VAT_MODES.none.label
+                        : invoice.vatMode === "plus"
+                          ? `${formatPence(invoice.netPence)} plus ${formatPence(invoice.vatPence)} VAT`
+                          : `Includes ${formatPence(invoice.vatPence)} VAT`}
                     </p>
                   </div>
                   <p className="text-right text-[12px] leading-snug text-zinc-500">
@@ -212,7 +218,15 @@ function Invoices({ view, base, refresh }: { view: TradeAccountView; base: strin
                         {invoice.paidRef && <span className="block">Ref {invoice.paidRef}</span>}
                       </>
                     ) : (
-                      <>Raised {formatDate(invoice.createdAt)}</>
+                      <>
+                        Raised {formatDate(invoice.createdAt)}
+                        <span className="block">
+                          {invoice.evidenceAt && <>Evidence submitted {formatDate(invoice.evidenceAt)} · </>}
+                          {invoice.processing ? "Payment being arranged." : "We aim to pay in 1–7 days."}{" "}
+                          {invoice.deadline ? "Payment due by " + formatDate(invoice.deadline) + "." : "We pay within 14 days of completion."}{" "}
+                          {invoice.needs ? "Check the evidence checklist below." : invoice.doc ? "Invoice received." : "Evidence received. You can send your invoice."}
+                        </span>
+                      </>
                     )}
                   </p>
                 </div>

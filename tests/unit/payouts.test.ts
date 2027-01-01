@@ -1,3 +1,4 @@
+import {submitWork} from "@/server/workphotos";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db, JobRow, TradesmanRow } from "@/server/db";
 import { invoiceForJob, payInvoice, unpayInvoice, updateInvoice } from "@/server/invoices";
@@ -82,7 +83,7 @@ function finished(db: Db, options: { linked?: boolean; photos?: boolean } = {}):
   db.prepare("UPDATE meta SET value = '0' WHERE key = 'payouts_from'").run();
   const { job, tradesman } = awardedJob(db);
   confirmJob(db, job, tradesman, "tradesman", NOW, BOOKED);
-  if (options.photos !== false) addWorkPhotos(db, job, tradesman);
+  if (options.photos !== false) {addWorkPhotos(db, job, tradesman);submitWork(db,requireJob(db,job.id),tradesman,"tradesman",NOW);}
   moveJob(db, job.id, "completed", { now: NOW + HOUR });
   db.prepare("UPDATE jobs SET customer_price_pence = 30000, late_fee_pence = 0 WHERE id = ?").run(job.id);
   if (options.linked !== false) db.prepare("UPDATE tradesmen SET stripe_account_id = ?, stripe_ready_at = ? WHERE id = ?").run(ACCOUNT, NOW, tradesman.id);

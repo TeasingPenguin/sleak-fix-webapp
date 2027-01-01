@@ -3,6 +3,7 @@ import { db, secret, uploadsRoot } from "@/server/app";
 import { handle, json, readJson, requireAdmin } from "@/server/http";
 import { attachMedia, deleteJob, mediaByJob, removeMedia, reorderMedia, requireJob, updateJob } from "@/server/jobs";
 import { assertBackedUp } from "@/server/keeper";
+import { closeOpenCard } from "@/server/payments";
 import { moveJob } from "@/server/pipeline";
 import { r2Config } from "@/server/r2";
 import { deleteKeys } from "@/server/storage";
@@ -32,6 +33,7 @@ export const PATCH = handle(async (request, { params }: Ctx) => {
     if (status) moveJob(db(), id, status, { now });
   })();
 
+  if (fields.customerPricePence !== undefined || status) await closeOpenCard(db(), id, { now });
   await deleteKeys(uploadsRoot(), removedFiles);
   return json({ ok: true });
 });

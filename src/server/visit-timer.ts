@@ -19,6 +19,22 @@ export function startVisitTimer(): void {
     busy = true;
     try {
       await sendVisitTexts(db(), Date.now());
+      // A single inbox reminder per unpriced job. This never triggers external outreach.
+      const now = Date.now();
+      const database = db();
+      database.transaction(() => {
+        const stale = database
+          .prepare(
+            "SELECT id FROM jobs j WHERE j.status='open' AND j.is_demo=0 AND j.created_at<=? AND NOT EXISTS(SELECT 1 FROM reminders WHERE job_id=j.id) AND NOT EXISTS(SELECT 1 FROM quotes WHERE job_id=j.id AND status='submitted') LIMIT 20",
+          )
+          .all(now - 86400000) as { id: string }[];
+        for (const { id } of stale) {
+          database.prepare("INSERT INTO reminders VALUES(?,?)").run(id, now);
+          database
+            .prepare("INSERT INTO messages(job_id,channel,sender,body,created_at) VALUES(?,'desk','system',?,?)")
+            .run(id, "Still waiting for a price after a day. Sleak Fix can help with the next step.", now);
+        }
+      })();
     } catch (error) {
       console.error("[visits] couldn't look for texts to send", error);
     } finally {

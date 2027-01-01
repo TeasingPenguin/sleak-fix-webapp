@@ -301,6 +301,7 @@ export function restoreTarget(job: JobRow): JobStatus {
 
 /** Removes a job and everything hanging off it. Returns the files to delete from disk. */
 export function deleteJob(db: Db, id: string, now: number): string[] {
+  if (db.prepare("SELECT 1 FROM refunds WHERE job_id=?").get(id)) throw conflict("This job has a refund record. Archive it to keep the payment history.");
   const job = requireJob(db, id);
   const media = db.prepare("SELECT file_key, thumb_key FROM media WHERE job_id = ?").all(id) as Pick<MediaRow, "file_key" | "thumb_key">[];
   // The tradesman's before and after photos go with the job too.

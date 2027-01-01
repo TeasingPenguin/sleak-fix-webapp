@@ -541,9 +541,14 @@ describe("internal jobs (done by the business, nobody to pay)", () => {
     expect(stage(db, job)).toBe("internal");
     // Putting a tradesman on it afterwards (themselves, say) raises no invoice.
     const own = addTradesman(db, "Jordan", "Sleak Property Services LTD").row;
-    assignWinner(db, job.id, own, { ...QUOTE, askedVersion: undefined }, NOW + HOUR);
+    expect(()=>assignWinner(db,job.id,own,{...QUOTE,askedVersion:undefined},NOW+HOUR)).toThrow(/Confirm the switch/);
+    db.prepare("UPDATE tradesmen SET team_member=1 WHERE id=?").run(own.id);
+    assignWinner(db, job.id, {...own,team_member:1}, { ...QUOTE, askedVersion: undefined }, NOW + HOUR);
     expect(stage(db, job)).toBe("internal");
     expect(invoiceForJob(db, job.id)).toBeUndefined();
+    const sub=addTradesman(db,"External worker","Other crew").row;
+    assignWinner(db,job.id,sub,{...QUOTE,askedVersion:undefined},NOW+HOUR+1,true);
+    expect(invoiceForJob(db,job.id)?.tradesman_id).toBe(sub.id);
     moveJob(db, job.id, "open", { now: NOW + 2 * HOUR });
     expect(requireJob(db, job.id).internal_at).toBeNull();
   });

@@ -109,3 +109,15 @@ export async function tradeAccess(tradesman: TradesmanRow): Promise<Exclude<Trad
   if (account?.kind === "tradesman" && account.tradesman_id === tradesman.id) return "account";
   return (await hasTradeSession(tradesman)) ? "pin" : null;
 }
+
+// Support staff have a separate cookie. This never grants admin access.
+export async function currentStaff(){
+ const token=(await cookies()).get("sf_support")?.value;
+ const p=verifyToken<{k:"support";id:string;exp:number}>(token,secret(),Date.now());
+ if(p?.k!=="support")return;
+ return db().prepare("SELECT id,name FROM staff WHERE id=? AND active=1").get(p.id) as {id:string;name:string}|undefined;
+}
+export async function setStaff(id?:string){
+ if(!id){(await cookies()).delete("sf_support");return}
+ (await cookies()).set("sf_support",signToken({k:"support",id,exp:Date.now()+8*3600000},secret()),{...await cookieOptions(),maxAge:28800});
+}

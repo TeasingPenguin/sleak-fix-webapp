@@ -50,7 +50,13 @@ export function JobRow({
         <span className="relative shrink-0">
           <JobPhoto job={job} className={cn("size-[68px] rounded-xl", (job.status === "paused" || job.status === "archived") && "grayscale")} />
           {ticked !== undefined && (
-            <span className={cn("absolute right-1 top-1 grid size-6 place-items-center rounded-lg shadow-sm ring-2 ring-white", ticked ? "bg-zinc-900 text-white" : "bg-white/90 text-transparent")} aria-hidden="true">
+            <span
+              className={cn(
+                "absolute right-1 top-1 grid size-6 place-items-center rounded-lg shadow-sm ring-2 ring-white",
+                ticked ? "bg-zinc-900 text-white" : "bg-white/90 text-transparent",
+              )}
+              aria-hidden="true"
+            >
               <Check className="size-4" strokeWidth={3} />
             </span>
           )}
@@ -66,6 +72,11 @@ export function JobRow({
             </span>
           </span>
           <span className="mt-1 truncate text-[14px] font-semibold leading-tight tracking-tight text-zinc-900">{job.title}</span>
+          {job.role === "tradesman" && job.start?.on && (
+            <span className="block text-xs font-semibold text-teal-800">
+              {job.start.agreed ? "Visit" : "Proposed"} · {job.start.on} {job.start.time}
+            </span>
+          )}
           <WhereWhen job={job} now={now} className="mt-0.5 text-[12px]" />
           <span className="mt-1 flex items-baseline justify-between gap-2">
             <span className="shrink-0 text-[12.5px] font-semibold text-zinc-800">{formatBudget(job.budgetMin, job.budgetMax)}</span>

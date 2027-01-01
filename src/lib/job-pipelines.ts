@@ -39,16 +39,21 @@ export function boardMoney(jobs: AdminJob[]) {
   for (const job of jobs) {
     if (job.isDemo || job.status === "archived") continue;
     const { bill, invoice, payout } = job;
-    totals.received += bill.paidPence;
+    totals.received += bill.paidPence - (job.refunded ?? 0);
     if (job.status !== "completed") continue;
     totals.outstanding += bill.duePence;
     if (invoice?.status === "due") {
       totals.owed += invoice.totalPence;
       if (payout?.state === "scheduled") totals.scheduled += payout.amountPence ?? invoice.totalPence;
     }
-    // Only known charges and costs. Staff wages, materials and overheads are not recorded here.
+    // A refund of excess cash does not reduce the agreed charge. Deduct recorded job costs once.
     if (bill.pricePence != null && (invoice || pipelineOf(job) === "Internal"))
-      totals.gross += bill.pricePence + bill.lateFeePence - (invoice?.totalPence ?? 0);
+      totals.gross +=
+        bill.pricePence -
+        Math.max(0, (job.refunded ?? 0) - Math.max(0, bill.paidPence - bill.pricePence - bill.lateFeePence)) +
+        bill.lateFeePence -
+        (invoice?.totalPence ?? 0) -
+        (job.directCosts ?? 0);
   }
   return totals;
 }

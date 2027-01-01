@@ -440,7 +440,10 @@ export function AdminJobSection({
                   canSubmit={Boolean(onBehalfOf)}
                   onCancel={() => setAdding(false)}
                   onSubmit={async (input) => {
-                    await api(`/api/admin/jobs/${job.id}/quotes`, { body: { ...input, tradesmanId: onBehalfOf } });
+                    const confirmSubcontract = assigning && (job.internal || job.teamJob) && !tradesmen.find((t) => t.id === onBehalfOf)?.teamMember;
+                    if (confirmSubcontract && !window.confirm("Move this internal job to Subcontractors? A finished job will raise an invoice payable to this person."))
+                      throw new Error("Assignment unchanged.");
+                    await api(`/api/admin/jobs/${job.id}/quotes`, { body: { ...input, tradesmanId: onBehalfOf, confirmSubcontract } });
                     await refresh();
                     setAdding(false);
                     setOnBehalfOf("");

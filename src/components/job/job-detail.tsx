@@ -1,4 +1,6 @@
 "use client";
+import { JobHistory } from "@/components/admin/job-history";
+import { JobChat } from "@/components/inbox";
 
 import { CalendarClock, Home, PoundSterling, Timer } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -72,57 +74,65 @@ export function JobDetail({
   }
 
   return (
-    <Dialog open={open && job !== null} onOpenChange={(next) => !next && onClose()} title={job?.title ?? "Job"} description="Job details" className="sm:h-[min(780px,92dvh)] sm:max-w-[1060px]">
+    <Dialog
+      open={open && job !== null}
+      onOpenChange={(next) => !next && onClose()}
+      title={job?.title ?? "Job"}
+      description="Job details"
+      className="sm:h-[min(780px,92dvh)] sm:max-w-[1060px]"
+    >
       {job && (
         <div data-testid="job-detail" data-job={job.id} className="relative flex min-h-0 flex-1 flex-col">
           {/* Below a desktop's width it all scrolls as one, photos too, so there is nowhere a swipe does nothing and
               a phone on its side can still get to the details. With room for two columns, only the details scroll. */}
           <div className={cn("scroll-slim min-h-0 flex-1 overscroll-contain lg:flex lg:overflow-hidden", expanded ? "overflow-hidden" : "overflow-y-auto")}>
-          <Gallery
-            media={job.media}
-            category={job.category}
-            title={job.title}
-            expanded={expanded}
-            onToggleExpand={() => setExpanded((v) => !v)}
-            className={cn(expanded ? "h-full w-full" : "h-[max(38dvh,240px)] max-h-[340px] shrink-0 lg:h-auto lg:max-h-none lg:w-[52%]")}
-          />
+            <Gallery
+              media={job.media}
+              category={job.category}
+              title={job.title}
+              expanded={expanded}
+              onToggleExpand={() => setExpanded((v) => !v)}
+              className={cn(expanded ? "h-full w-full" : "h-[max(38dvh,240px)] max-h-[340px] shrink-0 lg:h-auto lg:max-h-none lg:w-[52%]")}
+            />
 
-          {/* min-w-0: without it, any one line in a section that can't wrap widens this column past the window's edge, where it is cut off. */}
-          <div className={cn("lg:min-h-0 lg:min-w-0 lg:flex-1 lg:flex-col", expanded ? "hidden" : "lg:flex")}>
-            <div className="scroll-slim lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
-              {top && <div className="px-5 pt-5 sm:px-6 lg:pr-14">{top}</div>}
-              <header className="px-5 pb-5 pt-5 sm:px-6 lg:pr-14">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[11.5px] font-medium tracking-wider text-zinc-400">{job.ref}</span>
-                  {/* The admin's chip knows about Paid; everyone else sees the plain status. */}
-                  {job.role === "admin" ? <StageChip stage={stageOf(job)} /> : <StatusChip status={job.status} />}
-                  <CategoryChip job={job} />
-                  <TimeframeChip job={job} />
-                </div>
-                <h2 className="mt-3 text-balance text-[22px] font-semibold leading-tight tracking-tight text-zinc-900 sm:text-2xl">{job.title}</h2>
-                <WhereWhen job={job} now={now} className="mt-2 text-[13.5px]" />
-              </header>
+            {/* min-w-0: without it, any one line in a section that can't wrap widens this column past the window's edge, where it is cut off. */}
+            <div className={cn("lg:min-h-0 lg:min-w-0 lg:flex-1 lg:flex-col", expanded ? "hidden" : "lg:flex")}>
+              <div className="scroll-slim lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
+                {top && <div className="px-5 pt-5 sm:px-6 lg:pr-14">{top}</div>}
+                <header className="px-5 pb-5 pt-5 sm:px-6 lg:pr-14">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11.5px] font-medium tracking-wider text-zinc-400">{job.ref}</span>
+                    {/* The admin's chip knows about Paid; everyone else sees the plain status. */}
+                    {job.role === "admin" ? <StageChip stage={stageOf(job)} /> : <StatusChip status={job.status} />}
+                    <CategoryChip job={job} />
+                    <TimeframeChip job={job} />
+                  </div>
+                  <h2 className="mt-3 text-balance text-[22px] font-semibold leading-tight tracking-tight text-zinc-900 sm:text-2xl">{job.title}</h2>
+                  <JobChat id={job.id} />
+                  {job.role === "admin" && <JobHistory key={job.id} id={job.id} />}
+                  <WhereWhen job={job} now={now} className="mt-2 text-[13.5px]" />
+                </header>
 
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-t border-zinc-100 px-5 py-5 sm:px-6">
-                <Fact icon={<PoundSterling className="size-4" />} label="Budget" value={formatBudget(job.budgetMin, job.budgetMax)} />
-                <Fact icon={<Timer className="size-4" />} label="Needed" value={`${TIMEFRAMES[job.timeframe].label} · ${TIMEFRAMES[job.timeframe].hint.toLowerCase()}`} />
-                <Fact icon={<Home className="size-4" />} label="Property" value={job.propertyType ? PROPERTY_TYPES[job.propertyType] : "Not said"} />
-                <Fact icon={<CalendarClock className="size-4" />} label="Posted" value={<span title={formatDate(job.createdAt)}>{timeAgo(job.createdAt, now)}</span>} />
-              </dl>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-t border-zinc-100 px-5 py-5 sm:px-6">
+                  <Fact icon={<PoundSterling className="size-4" />} label="Budget" value={formatBudget(job.budgetMin, job.budgetMax)} />
+                  <Fact icon={<Timer className="size-4" />} label="Needed" value={`${TIMEFRAMES[job.timeframe].label} · ${TIMEFRAMES[job.timeframe].hint.toLowerCase()}`} />
+                  <Fact icon={<Home className="size-4" />} label="Property" value={job.propertyType ? PROPERTY_TYPES[job.propertyType] : "Not said"} />
+                  <Fact icon={<CalendarClock className="size-4" />} label="Posted" value={<span title={formatDate(job.createdAt)}>{timeAgo(job.createdAt, now)}</span>} />
+                </dl>
 
-              <Section title="The job">
-                {job.description ? (
-                  <p className="whitespace-pre-line text-[14.5px] leading-relaxed text-zinc-700">{job.description}</p>
-                ) : (
-                  <p className="text-sm text-zinc-400">No description was added.</p>
-                )}
-                <ScopeLists scope={job.scope} included="The customer wants included" excluded="The customer wants left out" className="mt-4" testId="customer-scope" />
-              </Section>
+                <Section title="The job">
+                  {job.description ? (
+                    <p className="whitespace-pre-line text-[14.5px] leading-relaxed text-zinc-700">{job.description}</p>
+                  ) : (
+                    <p className="text-sm text-zinc-400">No description was added.</p>
+                  )}
+                  <ScopeLists scope={job.scope} included="The customer wants included" excluded="The customer wants left out" className="mt-4" testId="customer-scope" />
+                </Section>
 
-              {children}
+                {children}
+              </div>
+              {footer && <div className="sticky bottom-0 z-10 shrink-0 border-t border-zinc-100 bg-white/95 px-5 py-3 backdrop-blur pb-safe sm:px-6">{footer}</div>}
             </div>
-            {footer && <div className="sticky bottom-0 z-10 shrink-0 border-t border-zinc-100 bg-white/95 px-5 py-3 backdrop-blur pb-safe sm:px-6">{footer}</div>}
-          </div>
           </div>
         </div>
       )}

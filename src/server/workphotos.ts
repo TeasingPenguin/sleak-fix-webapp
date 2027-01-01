@@ -90,16 +90,46 @@ export function assertRoomForWorkPhoto(db: Db, job: JobRow, tradesman: Tradesman
   }
 }
 
-export function addWorkPhoto(db: Db, job: JobRow, tradesman: TradesmanRow, photo: { phase: WorkPhase; mime: string; fileKey: string; bytes: number }, by: "tradesman" | "admin", now: number): WorkPhotoRow {
+export function addWorkPhoto(
+  db: Db,
+  job: JobRow,
+  tradesman: TradesmanRow,
+  photo: { phase: WorkPhase; mime: string; fileKey: string; bytes: number; digest?: string },
+  by: "tradesman" | "admin",
+  now: number,
+): WorkPhotoRow {
   assertRoomForWorkPhoto(db, job, tradesman, photo.phase, photo.mime.startsWith("video/") ? "video" : "image");
   const id = newId();
   db.transaction(() => {
+    if (photo.digest && db.prepare("SELECT 1 FROM work_photos WHERE job_id=? AND tradesman_id=? AND phase!=? AND digest=?").get(job.id, tradesman.id, photo.phase, photo.digest))
+      throw conflict("Choose a different file for before and after.", "duplicate_evidence");
     const first = workPhotoCount(db, job.id, tradesman.id)[photo.phase] === 0;
-    db.prepare("INSERT INTO work_photos (id, job_id, tradesman_id, phase, mime, file_key, bytes, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, job.id, tradesman.id, photo.phase, photo.mime, photo.fileKey, photo.bytes, by, now);
+    db.prepare("INSERT INTO work_photos (id, job_id, tradesman_id, phase, mime, file_key, bytes, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+      id,
+      job.id,
+      tradesman.id,
+      photo.phase,
+      photo.mime,
+      photo.fileKey,
+      photo.bytes,
+      by,
+      now,
+    );
+    if (photo.digest) db.prepare("UPDATE work_photos SET digest=? WHERE id=?").run(photo.digest, id);
     // One line in the activity list for the first of each, not one a photo.
     if (first) {
       const name = tradesman.business_name || tradesman.name;
-      logEvent(db, { type: "job.work_photos", actor: by, jobId: job.id, tradesmanId: tradesman.id, summary: by === "admin" ? `You added ${photo.phase} photos to ${job.ref} for ${name}` : `${name} added ${photo.phase} photos to ${job.ref} ${job.title}` }, now);
+      logEvent(
+        db,
+        {
+          type: "job.work_photos",
+          actor: by,
+          jobId: job.id,
+          tradesmanId: tradesman.id,
+          summary: by === "admin" ? `You added ${photo.phase} photos to ${job.ref} for ${name}` : `${name} added ${photo.phase} photos to ${job.ref} ${job.title}`,
+        },
+        now,
+      );
     }
   })();
   return getWorkPhoto(db, id) as WorkPhotoRow;

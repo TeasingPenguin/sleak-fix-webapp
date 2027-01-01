@@ -231,6 +231,7 @@ export const adminJobPatchSchema = z
 
 
 export const quoteSchema = z.object({
+  validUntil: z.iso.date().optional(),
   amountPence: z
     .number("Enter your price")
     .int("Enter your price in pounds and pence")
@@ -258,6 +259,7 @@ export const scopeSchema = z.object({ scopeIn: text(SCOPE_MAX), scopeOut: text(S
 export type QuoteInput = z.infer<typeof quoteSchema>;
 
 export const adminQuoteSchema = quoteSchema.extend({
+  confirmSubcontract: z.boolean().optional(),
   tradesmanId: z.string().min(1, "Choose a tradesman"),
 });
 

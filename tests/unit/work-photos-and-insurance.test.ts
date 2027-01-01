@@ -25,7 +25,7 @@ function underWay(db: Db) {
   const chris = addTradesman(db, "Chris Dobson", "Dobson Fencing").row;
   const quote = addQuote(db, job, dan);
   addQuote(db, job, chris, { amountPence: 12_000 });
-  acceptWithTerms(db, job.id, quote.id, 13_300, ACCEPTED, SIGNER, NOW);
+  acceptWithTerms(db, job.id, quote.id, 13_300, {...ACCEPTED,ticked:ACCEPTED.ticked.map(t=>t==="wait"?"early":t)}, SIGNER, NOW);
   confirmJob(db, requireJob(db, job.id), dan, "tradesman", NOW, BOOKED);
   return { link, dan, chris, job: requireJob(db, job.id) };
 }

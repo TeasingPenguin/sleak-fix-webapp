@@ -1,4 +1,5 @@
 "use client";
+import { Inbox } from "@/components/inbox";
 
 import { KeyRound, LogOut, PartyPopper, Plus, UserRound, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -156,6 +157,7 @@ export function CustomerAccountApp({ me: initialMe, initialFeed }: { me: MeDTO; 
             </span>
             <LogoMark className="sm:hidden" />
             <span className="ml-auto flex min-w-0 items-center gap-2">
+              <Inbox role="customer" base="/api/my" />
               <Button variant="brand" size="md" onClick={() => void startPosting()} loading={starting} data-testid="post-job" className="h-9 px-3">
                 <Plus className="size-4" />
                 Post a job
@@ -163,7 +165,12 @@ export function CustomerAccountApp({ me: initialMe, initialFeed }: { me: MeDTO; 
               <Menu
                 label={me.email}
                 trigger={
-                  <button type="button" aria-label="Your account" data-testid="customer-account" className="grid size-9 shrink-0 place-items-center rounded-full bg-zinc-900 text-[12.5px] font-semibold text-white transition-transform hover:scale-105 active:scale-95">
+                  <button
+                    type="button"
+                    aria-label="Your account"
+                    data-testid="customer-account"
+                    className="grid size-9 shrink-0 place-items-center rounded-full bg-zinc-900 text-[12.5px] font-semibold text-white transition-transform hover:scale-105 active:scale-95"
+                  >
                     {initials(me.name || me.email)}
                   </button>
                 }
@@ -198,7 +205,12 @@ export function CustomerAccountApp({ me: initialMe, initialFeed }: { me: MeDTO; 
                 <span className="min-w-0 flex-1 text-[13.5px] leading-snug">
                   <span className="font-semibold">That&apos;s sent{me.name ? `, ${firstName(me.name)}` : ""}.</span> {sent} is on the {BRAND.name} map.
                 </span>
-                <button type="button" aria-label="Dismiss" onClick={() => setSent(null)} className="grid size-8 shrink-0 place-items-center rounded-lg text-white/80 hover:bg-white/15 hover:text-white">
+                <button
+                  type="button"
+                  aria-label="Dismiss"
+                  onClick={() => setSent(null)}
+                  className="grid size-8 shrink-0 place-items-center rounded-lg text-white/80 hover:bg-white/15 hover:text-white"
+                >
                   <X className="size-4" />
                 </button>
               </motion.div>
@@ -207,7 +219,10 @@ export function CustomerAccountApp({ me: initialMe, initialFeed }: { me: MeDTO; 
         }
         detail={(job) =>
           job.role === "customer"
-            ? { body: <CustomerJobSection job={job} acceptUrl={`/api/my/jobs/${job.id}/accept`} refresh={refresh} />, footer: job.options.length > 0 ? <PricesFooter job={job} /> : undefined }
+            ? {
+                body: <CustomerJobSection job={job} acceptUrl={`/api/my/jobs/${job.id}/accept`} refresh={refresh} />,
+                footer: job.options.length > 0 ? <PricesFooter job={job} /> : undefined,
+              }
             : { body: null }
         }
       />

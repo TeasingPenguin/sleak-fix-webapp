@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { resolveKey } from "@/server/storage";
 import { db, uploadsRoot } from "@/server/app";
 import { badRequest, notFound } from "@/server/errors";
 import { handle, requireTradeAccess } from "@/server/http";
@@ -33,7 +36,9 @@ export const POST = handle(async (request, { params }: Ctx) => {
     finish: async (file) => {
       const stored = await receiveWorkFile(request, kind, file);
       try {
-        const row = addWorkPhoto(db(), job, tradesman, { phase, mime: stored.mime, fileKey: stored.fileKey, bytes: stored.bytes }, via, Date.now());
+        const hash = createHash("sha256");
+        for await (const chunk of createReadStream(resolveKey(uploadsRoot(), stored.fileKey)!)) hash.update(chunk);
+        const row = addWorkPhoto(db(), job, tradesman, { phase, digest: hash.digest("hex"), mime: stored.mime, fileKey: stored.fileKey, bytes: stored.bytes }, via, Date.now());
         return workPhotoDTO(row, `/api/t/${tradesman.url_key}/jobs/${job.id}/photos`);
       } catch (error) {
         await deleteKeys(uploadsRoot(), [stored.fileKey]);

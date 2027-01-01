@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Section } from "@/components/job/job-detail";
 import { MapStage, type StageHandle, type StageTab } from "@/components/shell/map-stage";
+import { Inbox } from "@/components/inbox";
 import { SignUpForm } from "@/components/account/sign-in";
 import { BRAND } from "@/lib/brand";
 import { leaveFor } from "@/lib/client/navigate";
@@ -169,6 +170,7 @@ export function CustomerTracker({
       topBar={
         <>
           <Logo />
+          {account === "signed_in" && <Inbox role="customer" base="/api/my" />}
           <span className="ml-auto truncate pr-1 text-[12.5px] text-zinc-500">{job ? `Reference ${job.ref}` : ""}</span>
         </>
       }
@@ -188,7 +190,12 @@ export function CustomerTracker({
               <span className="min-w-0 flex-1 text-[13.5px] leading-snug">
                 <span className="font-semibold">That&apos;s sent.</span> Your job is on the {BRAND.name} map. Keep this link to follow it.
               </span>
-              <button type="button" aria-label="Dismiss" onClick={() => setBanner(false)} className="grid size-8 shrink-0 place-items-center rounded-lg text-white/80 hover:bg-white/15 hover:text-white">
+              <button
+                type="button"
+                aria-label="Dismiss"
+                onClick={() => setBanner(false)}
+                className="grid size-8 shrink-0 place-items-center rounded-lg text-white/80 hover:bg-white/15 hover:text-white"
+              >
                 <X className="size-4" />
               </button>
             </motion.div>
@@ -216,9 +223,19 @@ export function CustomerTracker({
         </AnimatePresence>
       }
       panel={({ job: first, open }) => (
-        <TrackerPanel job={first?.role === "customer" ? first : undefined} onOpen={open} acceptUrl={acceptUrl} refresh={refresh} extra={<AccountOffer token={token} state={account} prefill={prefill} />} />
+        <TrackerPanel
+          job={first?.role === "customer" ? first : undefined}
+          onOpen={open}
+          acceptUrl={acceptUrl}
+          refresh={refresh}
+          extra={<AccountOffer token={token} state={account} prefill={prefill} />}
+        />
       )}
-      detail={(opened) => (opened.role === "customer" ? { body: <CustomerJobSection job={opened} acceptUrl={acceptUrl} refresh={refresh} />, footer: opened.options.length > 0 ? <PricesFooter job={opened} /> : undefined } : { body: null })}
+      detail={(opened) =>
+        opened.role === "customer"
+          ? { body: <CustomerJobSection job={opened} acceptUrl={acceptUrl} refresh={refresh} />, footer: opened.options.length > 0 ? <PricesFooter job={opened} /> : undefined }
+          : { body: null }
+      }
     />
   );
 }

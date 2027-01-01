@@ -1,4 +1,5 @@
 "use client";
+import { Inbox } from "@/components/inbox";
 
 import { Bell, CalendarClock, Check, ChevronDown, CircleUserRound, ContactRound, ExternalLink, Eye, HardHat, Hourglass, IdCard, Kanban, KeyRound, Link2, LogOut, Map as MapIcon, MapPinPlus, MoreHorizontal, Percent, Plug, Plus, ReceiptText, ScanFace, Search, ShieldCheck, Table2, Trash2, Undo2, UserRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -419,7 +420,11 @@ export function AdminApp({ initialFeed }: { initialFeed: AdminFeed }) {
                 <span className="hidden sm:inline">ID checks</span>
                 {/* How many people have sent both pictures and are waiting for a tick. */}
                 {idWaiting > 0 && (
-                  <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-amber-500 px-1 text-[10.5px] font-semibold tabular-nums leading-none text-white" data-testid="id-count" aria-label={`${idWaiting} waiting`}>
+                  <span
+                    className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-amber-500 px-1 text-[10.5px] font-semibold tabular-nums leading-none text-white"
+                    data-testid="id-count"
+                    aria-label={`${idWaiting} waiting`}
+                  >
                     {idWaiting}
                   </span>
                 )}
@@ -433,11 +438,18 @@ export function AdminApp({ initialFeed }: { initialFeed: AdminFeed }) {
       {(mode === "admin" || mode === "id") && (!hydrated || roomy) && <span className={hydrated ? undefined : "hidden lg:block"}>{viewSwitch(false)}</span>}
 
       <span className="ml-auto flex items-center gap-1 lg:gap-1.5">
+        <Inbox role="admin" base="/api/admin" />
         {hydrated && roomy && codesMarker(true)}
         <Menu
           label="Activity"
           trigger={
-            <button type="button" aria-label={unread ? `Activity, ${unread} new` : "Activity"} data-testid="activity" onClick={markSeen} className="relative hidden size-9 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-900/5 hover:text-zinc-900 sm:grid">
+            <button
+              type="button"
+              aria-label={unread ? `Activity, ${unread} new` : "Activity"}
+              data-testid="activity"
+              onClick={markSeen}
+              className="relative hidden size-9 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-900/5 hover:text-zinc-900 sm:grid"
+            >
               <Bell className="size-[18px]" />
               {unread > 0 && <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-brand-500 ring-2 ring-white" />}
             </button>
@@ -481,7 +493,12 @@ export function AdminApp({ initialFeed }: { initialFeed: AdminFeed }) {
 
         <Menu
           trigger={
-            <button type="button" aria-label="More" data-testid="admin-menu" className="grid size-9 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-900/5 hover:text-zinc-900">
+            <button
+              type="button"
+              aria-label="More"
+              data-testid="admin-menu"
+              className="grid size-9 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-900/5 hover:text-zinc-900"
+            >
               <MoreHorizontal className="size-[18px]" />
             </button>
           }
@@ -498,10 +515,20 @@ export function AdminApp({ initialFeed }: { initialFeed: AdminFeed }) {
           <MenuItem icon={<ReceiptText className="size-4" />} onSelect={() => setDrawer("invoices")} testId="menu-invoices">
             Invoices
           </MenuItem>
-          <MenuItem icon={<CircleUserRound className="size-4" />} hint={codesWaiting > 0 ? (codesWaiting === 1 ? "1 person is waiting for a code" : `${codesWaiting} people are waiting for a code`) : undefined} onSelect={() => setDrawer("accounts")} testId="menu-accounts">
+          <MenuItem
+            icon={<CircleUserRound className="size-4" />}
+            hint={codesWaiting > 0 ? (codesWaiting === 1 ? "1 person is waiting for a code" : `${codesWaiting} people are waiting for a code`) : undefined}
+            onSelect={() => setDrawer("accounts")}
+            testId="menu-accounts"
+          >
             Accounts
           </MenuItem>
-          <MenuItem icon={<IdCard className="size-4" />} hint={idWaiting > 0 ? (idWaiting === 1 ? "1 person has sent their ID" : `${idWaiting} people have sent their ID`) : "Passports and licences to look at"} onSelect={() => switchMode("id")} testId="menu-id-checks">
+          <MenuItem
+            icon={<IdCard className="size-4" />}
+            hint={idWaiting > 0 ? (idWaiting === 1 ? "1 person has sent their ID" : `${idWaiting} people have sent their ID`) : "Passports and licences to look at"}
+            onSelect={() => switchMode("id")}
+            testId="menu-id-checks"
+          >
             ID checks
           </MenuItem>
           <MenuSeparator />
@@ -511,7 +538,12 @@ export function AdminApp({ initialFeed }: { initialFeed: AdminFeed }) {
           <MenuItem icon={<CalendarClock className="size-4" />} hint="Days to pay, and what paying late costs" onSelect={() => setPayTermsOpen(true)} testId="menu-pay-terms">
             Payment terms
           </MenuItem>
-          <MenuItem icon={<Plug className="size-4" />} hint="What sends the codes, looks up reviews and takes card payments" onSelect={() => setConnectionsOpen(true)} testId="menu-connections">
+          <MenuItem
+            icon={<Plug className="size-4" />}
+            hint="What sends the codes, looks up reviews and takes card payments"
+            onSelect={() => setConnectionsOpen(true)}
+            testId="menu-connections"
+          >
             Connections
           </MenuItem>
           <MenuItem icon={<KeyRound className="size-4" />} hint="Let your developers and tools add jobs" onSelect={() => setApiKeysOpen(true)} testId="menu-api-keys">

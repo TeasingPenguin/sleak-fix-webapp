@@ -77,6 +77,14 @@ export function agreeStart(db: Db, jobId: string, by: StartParty, saw: When, now
     if (job.start_agreed_at !== null) return job;
     if (job.start_by === by) throw conflict("You suggested this time. The other side has to agree to it.", "your_own");
     checkWhen(job, saw.day, saw.time, now);
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM jobs other JOIN quotes q ON q.id=other.awarded_quote_id WHERE other.id!=? AND other.status='in_progress' AND other.start_agreed_at IS NOT NULL AND other.start_on=? AND other.start_time=? AND q.tradesman_id=(SELECT tradesman_id FROM quotes WHERE id=?)",
+        )
+        .get(jobId, saw.day, saw.time, job.awarded_quote_id)
+    )
+      throw conflict("This tradesperson already has a visit at that time. Suggest another time.", "visit_clash");
     db.prepare("UPDATE jobs SET start_agreed_at = ?, updated_at = ? WHERE id = ?").run(now, now, jobId);
     logEvent(db, { type: "job.start_agreed", actor, jobId, summary: `${job.ref} visit agreed: ${visitWords(saw.day, saw.time)}` }, now);
     return requireJob(db, jobId);

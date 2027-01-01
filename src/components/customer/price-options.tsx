@@ -1,4 +1,5 @@
 "use client";
+import { JobChat } from "@/components/inbox";
 
 import { CalendarDays, Check, CircleCheckBig, Hourglass, Package, Tag } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -97,7 +98,8 @@ export function PriceOptions({ job, acceptUrl, refresh, className, preview = fal
             </p>
             {job.terms.cancelBy && (
               <p className="mt-1 text-[12.5px] leading-relaxed text-emerald-50" data-testid="cancel-by">
-                Changed your mind? Your 14-day right to cancel lasts until {formatIsoDay(job.terms.cancelBy)}. Just tell {BRAND.name}. You only pay for work done in that time if you asked for an early start.
+                Changed your mind? Your 14-day right to cancel lasts until {formatIsoDay(job.terms.cancelBy)}. Just tell {BRAND.name}. You only pay for work done in that time if
+                you asked for an early start.
               </p>
             )}
             {job.awardedTrust && hasTrust(job.awardedTrust) && (
@@ -116,9 +118,54 @@ export function PriceOptions({ job, acceptUrl, refresh, className, preview = fal
           </div>
         )}
         {job.agreed && price != null && !job.terms.toConfirm && job.status !== "completed" && <CancelSteps />}
-        {job.agreedScope && !job.terms.toConfirm && <ScopeLists scope={job.agreedScope} included="Included in your price" excluded="Not included in your price" className="" testId="agreed-scope" />}
-        {job.start && !job.terms.toConfirm && <StartDate start={job.start} notBefore={job.notBefore} other="The tradesman" url={beside(acceptUrl, "start")} refresh={refresh} readOnly={preview} />}
-        {job.bill && <PayCard bill={job.bill} acceptUrl={acceptUrl} preview={preview} />}
+        {job.agreedScope && !job.terms.toConfirm && (
+          <ScopeLists scope={job.agreedScope} included="Included in your price" excluded="Not included in your price" className="" testId="agreed-scope" />
+        )}
+        {job.start && !job.terms.toConfirm && (
+          <StartDate start={job.start} notBefore={job.notBefore} other="The tradesman" url={beside(acceptUrl, "start")} refresh={refresh} readOnly={preview} />
+        )}
+        {!preview && job.status === "completed" && <JobChat id={job.id} channel="desk" label="Check the work or report a problem" />}
+        {job.changes?.map((c, i) => (
+          <p key={i} className="text-sm">
+            Extra agreed {formatDay(c.at)} · {c.reason} · {formatPence(c.amount)}
+          </p>
+        ))}
+        {job.refunds?.map((c, i) => (
+          <p key={i} className="text-sm">
+            Refund recorded {formatDay(c.at)} · {formatPence(c.amount)}
+          </p>
+        ))}
+        {job.bill && <PayCard bill={job.bill} acceptUrl={acceptUrl} preview={preview} refunded={job.refunds?.reduce((total,r)=>total+r.amount,0)} />}
+        {!preview && job.bill && job.bill.paidPence > 0 && (
+          <button
+            className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-semibold"
+            onClick={() => {
+              const bill = job.bill!;
+              const text = [
+                BRAND.company,
+                job.ref + " · " + job.title,
+                "Payment record",
+                job.agreed?.at ? "Accepted " + formatDay(job.agreed.at) : "",
+                ...(job.changes ?? []).map((c) => formatDay(c.at) + " · Extra · " + c.reason + " · " + formatPence(c.amount)),
+                ...(job.refunds ?? []).map((c) => formatDay(c.at) + " · Refunded " + formatPence(c.amount)),
+                "Overpayment remaining " + formatPence(Math.max(0, bill.paidPence - bill.pricePence - bill.lateFeePence - (job.refunds ?? []).reduce((s, c) => s + c.amount, 0))),
+                job.agreedScope ? "Included: " + job.agreedScope.included + "\nExcluded: " + job.agreedScope.excluded : "",
+                price != null ? "Originally agreed " + formatPence(price) : "",
+                "Charge " + formatPence(bill.pricePence + bill.lateFeePence),
+                ...bill.payments.map((p) => formatDay(p.paidAt) + " · " + (p.method === "card" ? "Stripe" : "Recorded by Sleak Fix") + " · " + formatPence(p.amountPence)),
+                "Received " + formatPence(bill.paidPence),
+                "Currently requested " + formatPence(bill.duePence),
+              ].join("\n");
+              const link = document.createElement("a");
+              link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+              link.download = job.ref + "-receipt.txt";
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            }}
+          >
+            Download payment record
+          </button>
+        )}
         {job.cancel && <CustomerCancelCard cancel={job.cancel} url={beside(acceptUrl, "cancel")} refresh={refresh} readOnly={preview} />}
       </div>
     );
@@ -156,9 +203,7 @@ export function PriceOptions({ job, acceptUrl, refresh, className, preview = fal
 
   return (
     <div className={className} data-testid="price-options">
-      <p className="text-[13px] leading-relaxed text-zinc-600">
-        Accept {single ? "this price" : "the one that suits you"}, or wait for more. Nothing is booked until you do.
-      </p>
+      <p className="text-[13px] leading-relaxed text-zinc-600">Accept {single ? "this price" : "the one that suits you"}, or wait for more. Nothing is booked until you do.</p>
       {/* One line here, so the prices stay in sight on a phone. The full steps are under them, and above the boxes. */}
       <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-[13px] font-semibold leading-snug text-emerald-950 ring-1 ring-inset ring-emerald-300" data-testid="cancel-line">
         Free to cancel until the tradesman arrives
@@ -202,12 +247,14 @@ export function PriceOptions({ job, acceptUrl, refresh, className, preview = fal
               <ScopeLists scope={option.scope} included="Included" excluded="Not included" className="mt-3" testId="option-scope" />
               {/* Who is behind it, without saying who: a blurred face, the first letter of the name, the ID tick, their reviews and how long they've been going. */}
               <TrustRow trust={option.trust} className="mt-3 rounded-xl bg-zinc-50 p-2.5 ring-1 ring-inset ring-zinc-100" />
+              {!preview && <JobChat id={job.id} channel={option.id} />}
+              {option.validUntil && <p className="mt-2 text-xs">{option.expired ? "Expired · ask for a new price" : "Valid until " + formatIsoDay(option.validUntil)}</p>}
               {option.stale && (
                 <p className="mt-3 text-[12.5px] leading-relaxed text-amber-800" data-testid="option-stale">
                   You&apos;ve changed what you want, so the tradesman needs to check this price before you can accept it.
                 </p>
               )}
-              <Button variant="primary" size="md" className="mt-3.5 w-full" disabled={option.stale} onClick={() => choose(option)} data-testid="accept-option">
+              <Button variant="primary" size="md" className="mt-3.5 w-full" disabled={option.stale || option.expired} onClick={() => choose(option)} data-testid="accept-option">
                 <Check className="size-4" />
                 Accept this price
               </Button>
@@ -217,15 +264,24 @@ export function PriceOptions({ job, acceptUrl, refresh, className, preview = fal
       </ul>
       <CancelSteps className="mt-3" />
       <p className="mt-3 text-[12.5px] leading-relaxed text-zinc-500">
-        Prices are worked out from your photos and description. The cheapest isn&apos;t always the one to pick: reviews and time in business count too. You&apos;ll see who a tradesman is, name and photo, as soon as you accept their price. Not sure? {BRAND.name} can talk you through them.
+        Prices are worked out from your photos and description. The cheapest isn&apos;t always the one to pick: reviews and time in business count too. You&apos;ll see who a
+        tradesman is, name and photo, as soon as you accept their price. Not sure? {BRAND.name} can talk you through them.
       </p>
-      <Dialog open={chosen !== null} onOpenChange={(open) => !open && !busy && choose(null)} title={chosen ? `Go ahead at ${formatPence(chosen.pricePence)}?` : "Go ahead?"} hideClose className="sm:max-w-md" variant="modal">
+      <Dialog
+        open={chosen !== null}
+        onOpenChange={(open) => !open && !busy && choose(null)}
+        title={chosen ? `Go ahead at ${formatPence(chosen.pricePence)}?` : "Go ahead?"}
+        hideClose
+        className="sm:max-w-md"
+        variant="modal"
+      >
         {chosen && (
           <div className="flex min-h-0 flex-1 flex-col" data-testid="accept-dialog">
             <div className="scroll-slim min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6">
               <h2 className="text-base font-semibold text-zinc-900">Go ahead at {formatPence(chosen.pricePence)}?</h2>
               <p className="mt-1.5 text-sm leading-relaxed text-zinc-600">
-                You&apos;re accepting <strong className="text-zinc-900">{inWords(chosen)}</strong>. We&apos;ll ask the tradesman to confirm. You can then agree an arrival day and time with them here.
+                You&apos;re accepting <strong className="text-zinc-900">{inWords(chosen)}</strong>. We&apos;ll ask the tradesman to confirm. You can then agree an arrival day and
+                time with them here.
               </p>
               {preview ? (
                 <p className="mt-4 rounded-xl bg-zinc-900 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white" data-testid="accept-preview-note">

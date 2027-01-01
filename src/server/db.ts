@@ -771,6 +771,78 @@ const MIGRATIONS: string[] = [
   ALTER TABLE tradesmen ADD COLUMN team_member INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE jobs ADD COLUMN team_job INTEGER NOT NULL DEFAULT 0;
   `,
+  // A stop belongs to the job even if the invoice is replaced.
+  `
+  ALTER TABLE quotes ADD COLUMN valid_until TEXT;
+  CREATE TABLE followups(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,source TEXT,owner TEXT,action TEXT,due TEXT,lost TEXT);
+  CREATE TABLE handovers(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,quote_id TEXT,accepted INTEGER);
+  CREATE TRIGGER clear_handover AFTER UPDATE OF status,awarded_quote_id ON jobs WHEN NEW.status!='completed' OR OLD.awarded_quote_id IS NOT NEW.awarded_quote_id BEGIN
+    DELETE FROM handovers WHERE job_id=NEW.id;
+    UPDATE extras SET decision='superseded' WHERE job_id=NEW.id AND decision IS NULL AND quote_id IS NOT NEW.awarded_quote_id;
+  END;
+  CREATE TABLE staff(id TEXT PRIMARY KEY,name TEXT UNIQUE,hash TEXT,active INTEGER DEFAULT 1);
+  ALTER TABLE work_photos ADD COLUMN digest TEXT;
+  CREATE TABLE payout_holds(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE);
+  INSERT OR IGNORE INTO payout_holds SELECT job_id FROM trade_payouts WHERE status='stopped' AND job_id IN (SELECT id FROM jobs);
+  CREATE TRIGGER price_changed AFTER UPDATE OF customer_price_pence ON jobs WHEN OLD.customer_price_pence IS NOT NEW.customer_price_pence BEGIN
+    UPDATE trade_payouts SET status='cancelled' WHERE job_id=NEW.id AND status='scheduled' AND by_admin=0;
+    UPDATE trade_payouts SET due_at=0 WHERE job_id=NEW.id AND status='stopped';
+    UPDATE extras SET decision='superseded' WHERE job_id=NEW.id AND decision IS NULL;
+  END;
+  CREATE TRIGGER receipt_changed AFTER UPDATE OF status ON customer_payments WHEN OLD.status='paid' AND NEW.status!='paid' BEGIN
+    UPDATE trade_payouts SET status='cancelled' WHERE job_id=OLD.job_id AND status='scheduled' AND by_admin=0;
+    UPDATE trade_payouts SET due_at=0 WHERE job_id=OLD.job_id AND status='stopped';
+  END;
+  CREATE TRIGGER invoice_changed AFTER UPDATE OF amount_pence,vat_mode ON invoices WHEN OLD.amount_pence!=NEW.amount_pence OR OLD.vat_mode!=NEW.vat_mode BEGIN
+    UPDATE trade_payouts SET status='cancelled' WHERE invoice_id=NEW.id AND status='scheduled';
+    UPDATE trade_payouts SET due_at=0 WHERE invoice_id=NEW.id AND status='stopped';
+  END;
+  CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, channel TEXT NOT NULL, sender TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0, previous INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE message_reports(message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,reason TEXT NOT NULL,at INTEGER NOT NULL);
+  CREATE INDEX message_room ON messages(job_id,channel,id);
+  CREATE INDEX message_history ON messages(job_id,id);
+  CREATE TABLE message_reads(viewer TEXT,job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE,channel TEXT,seen INTEGER,PRIMARY KEY(viewer,job_id,channel));
+  CREATE TABLE chat_limits(viewer TEXT PRIMARY KEY,until_at INTEGER NOT NULL);
+  CREATE TABLE job_costs(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,labour INTEGER,materials INTEGER,other INTEGER);
+  CREATE TABLE job_issues(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,reason TEXT,opened INTEGER,resolved INTEGER);
+  CREATE TABLE extras(id INTEGER PRIMARY KEY,job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE,quote_id TEXT,reason TEXT,amount INTEGER,base INTEGER,decision TEXT,created INTEGER,decided INTEGER);
+  -- Only fixed text goes into the timeline. Private event summaries never leave admin.
+  CREATE TRIGGER message_updates AFTER INSERT ON events WHEN NEW.type IN ('job.start_suggested','job.start_agreed','job.completed','job.in_progress','job.awarded','job.accepted','job.work_submitted','quote.submitted','quote.updated') BEGIN
+    INSERT INTO messages(job_id,channel,sender,body,created_at)
+      SELECT j.id,q.id,'system',CASE NEW.type
+        WHEN 'job.start_suggested' THEN 'New visit proposed for '||j.start_on||' '||coalesce(j.start_time,'')
+        WHEN 'job.start_agreed' THEN 'Visit agreed for '||j.start_on||' '||coalesce(j.start_time,'')
+        WHEN 'job.completed' THEN 'Work marked finished'
+        WHEN 'job.work_submitted' THEN 'Work evidence submitted'
+        WHEN 'job.in_progress' THEN 'Booking confirmed'
+        WHEN 'quote.submitted' THEN 'New price submitted'
+        WHEN 'quote.updated' THEN 'Price updated'
+        ELSE 'Price accepted' END,NEW.created_at
+      FROM jobs j JOIN quotes q ON q.job_id=j.id WHERE j.id=NEW.job_id AND
+      (CASE WHEN NEW.type LIKE 'quote.%' THEN q.tradesman_id=NEW.tradesman_id ELSE q.id=j.awarded_quote_id END);
+  END;
+  CREATE TRIGGER message_agreement AFTER INSERT ON agreements WHEN NEW.quote_id IS NOT NULL BEGIN
+    INSERT INTO messages(job_id,channel,sender,body,created_at) VALUES(NEW.job_id,NEW.quote_id,'system',CASE NEW.party WHEN 'customer' THEN 'Customer agreed to the terms' ELSE 'Tradesperson agreed to the terms' END,NEW.created_at);
+  END;
+  CREATE TRIGGER message_assignment AFTER UPDATE OF customer_account_id ON jobs WHEN OLD.customer_account_id IS NOT NULL AND OLD.customer_account_id IS NOT NEW.customer_account_id BEGIN
+    UPDATE messages SET previous=1 WHERE job_id=NEW.id;
+    DELETE FROM message_reads WHERE job_id=NEW.id;
+  END;
+  CREATE TABLE reminders(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,at INTEGER NOT NULL);
+  CREATE TRIGGER desk_payment AFTER UPDATE OF payment_asked_at ON jobs WHEN NEW.payment_asked_at IS NOT NULL AND OLD.payment_asked_at IS NULL BEGIN
+    INSERT INTO messages(job_id,channel,sender,body,created_at) VALUES(NEW.id,'desk','system','Payment requested. Check your job for the balance.',NEW.payment_asked_at);
+  END;
+  CREATE TRIGGER desk_manual AFTER INSERT ON customer_payments WHEN NEW.status='paid' AND NEW.job_id IS NOT NULL BEGIN
+    INSERT INTO messages(job_id,channel,sender,body,created_at) VALUES(NEW.job_id,'desk','system','Payment recorded by Sleak Fix.',NEW.updated_at);
+  END;
+  CREATE TRIGGER desk_received AFTER UPDATE OF status ON customer_payments WHEN NEW.status='paid' AND NEW.job_id IS NOT NULL BEGIN
+    INSERT INTO messages(job_id,channel,sender,body,created_at) VALUES(NEW.job_id,'desk','system','Payment received. Check your job for the receipt.',NEW.updated_at);
+  END;
+  CREATE TABLE refunds(id INTEGER PRIMARY KEY,job_id TEXT REFERENCES jobs(id) ON DELETE RESTRICT,amount INTEGER NOT NULL,reference TEXT NOT NULL UNIQUE,at INTEGER NOT NULL);
+  CREATE TABLE surveys(id TEXT PRIMARY KEY,job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE,tradesman_id TEXT REFERENCES tradesmen(id) ON DELETE CASCADE,UNIQUE(job_id,tradesman_id));
+  CREATE TABLE travel(job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,quote_id TEXT,state TEXT,at INTEGER);
+
+  `,
 ];
 
 export type BioCheckRow = {
@@ -1231,6 +1303,7 @@ export type QuoteRow = {
   scope_in: string;
   scope_out: string;
   /** The version of the customer's list (`jobs.scope_version`) this price was given for. */
+  valid_until?:string|null;
   asked_version: number;
 };
 

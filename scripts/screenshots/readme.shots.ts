@@ -39,6 +39,7 @@ const CARRIES_ON: Record<string, string> = {
   "admin-work-photos": "admin-getting-paid",
   "admin-reviews": "admin-work-photos",
   "admin-visit": "admin-reviews",
+  "admin-history": "admin-visit",
   "admin-tradesmen": "admin-visit",
   "admin-checks": "admin-tradesmen",
   "admin-profile": "admin-checks",
@@ -69,7 +70,9 @@ const known = new Set<string>();
 
 /** Lets the page finish loading and its pictures and map tiles arrive. */
 async function settle(page: Page, ms = 900): Promise<void> {
-  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+  // A signed-in inbox keeps its event stream open even after the screen settles.
+  if (!(await page.getByTestId("inbox").isVisible())) await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+  else await page.evaluate(async()=>{await document.fonts.ready});
   await page.waitForTimeout(ms);
 }
 
@@ -301,6 +304,14 @@ test("every screenshot", async ({ browser, baseURL }) => {
     await wide.page.getByTestId("view-sheet").click();
     await expect(wide.page.getByTestId("sheet")).toBeVisible();
   });
+  await shot("admin-inbox",wide.page,async()=>{
+    await wide.page.getByTestId("inbox").click();
+    const row=wide.page.getByRole("button",{name:/Roof moss removal.*Booked/i}).first();
+    await row.click();
+    await wide.page.getByLabel("Message",{exact:true}).fill("The visit is confirmed. Please leave the side gate open for the team.");
+    await wide.page.getByLabel("Send message",{exact:true}).click();
+    await expect(wide.page.getByText("The visit is confirmed. Please leave the side gate open for the team.")).toBeVisible();
+  });
   await wide.context.close();
 
   const admin = await asAdmin(browser, url);
@@ -321,6 +332,12 @@ test("every screenshot", async ({ browser, baseURL }) => {
   await shot("admin-visit", a, async () => {
     const detail = await openJob(a, "Roof moss removal", /Awarded/);
     await detail.getByTestId("admin-start").scrollIntoViewIfNeeded();
+  });
+  await shot("admin-history", a, async () => {
+    const history = a.getByTestId("admin-chat-history");
+    await history.getByRole("button", { name: /View history/ }).click();
+    await expect(history).toContainText("Visit agreed");
+    await history.evaluate((node) => node.scrollIntoView({ block: "center" }));
   });
   await putAway(a);
 

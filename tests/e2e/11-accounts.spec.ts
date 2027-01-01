@@ -318,7 +318,9 @@ test("a tradesman accepts a job, finishes it, and watches their invoice go from 
   await expect(send).toContainText("Add your before and after photos or videos", { timeout: 20_000 });
   await expect(send.getByTestId("make-invoice")).toHaveCount(0);
   for (const phase of ["before", "after"]) {
-    const sent = await admin.post(`${theirs}/jobs/${second.id}/photos?phase=${phase}`, { data: readFileSync(path.join(SEED_MEDIA, "leak-tap.jpg")), headers: { "content-type": "image/jpeg" } });
+    const upload = (name:string) => admin.post(`${theirs}/jobs/${second.id}/photos?phase=${phase}`, { data: readFileSync(path.join(SEED_MEDIA, name)), headers: { "content-type": "image/jpeg" } });
+    if (phase==="after") expect((await upload("leak-tap.jpg")).status()).toBe(409);
+    const sent = await upload(phase==="before"?"leak-tap.jpg":"gutter.jpg");
     expect(sent.status()).toBe(201);
   }
   expect((await admin.post(`${theirs}/jobs/${second.id}/progress`, { data: { action: "submit_work" } })).status()).toBe(200);

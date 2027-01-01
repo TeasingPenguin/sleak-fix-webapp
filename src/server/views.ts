@@ -47,15 +47,15 @@ import { haversineMiles } from "./geo";
 import { invoiceDTO, invoicesByJob, invoicesForTradesman, invoiceSums } from "./invoices";
 import { getJob, listJobs, mediaByJob, pendingMedia } from "./jobs";
 import { linkStatus } from "./links";
-import { adminBill, canPayEarly, customerBill, paymentsByJob, paymentsForJob } from "./payments";
-import { payoutsByInvoice, payoutsFrom, payoutView, stripeLinkView } from "./payouts";
+import { authorised, caseOpen, adminBill, canPayEarly, customerBill, paymentsByJob, paymentsForJob } from "./payments";
+import { payoutReview, payoutsByInvoice, payoutsFrom, payoutView, stripeLinkView } from "./payouts";
 import { checksFor, linksFor, setupOf, trustOf, waitingForSetup } from "./proofs";
 import { idCheckView } from "./idchecks";
 import { costOf, customerPriceOf, quotesByJob } from "./quotes";
 import { marginPercent, marginsOf, payTerms } from "./settings";
 import { mobileOnFile } from "./signups";
 import { attemptsLeft, bankAdminView, bankView, parseTrades, profileDTO } from "./tradesmen";
-import { visitTextsFor } from "./visits";
+import { bookedVisit, visitTextsFor } from "./visits";
 import { startFor } from "./startdate";
 import { workPhotoCounts, workPhotoDTO, workPhotosByJob } from "./workphotos";
 
@@ -102,6 +102,7 @@ function quoteDTO(row: QuoteRow, job: Pick<JobRow, "scope_version">, tradesman?:
   return {
     id: row.id,
     jobId: row.job_id,
+    ...(row.valid_until ? { validUntil: row.valid_until } : {}),
     amountPence: row.amount_pence,
     vatMode: oneOf(VAT_MODE_IDS, row.vat_mode, "none"),
     includesMaterials: row.includes_materials === 1,
@@ -215,6 +216,10 @@ export function adminFeed(db: Db, now: number): AdminFeed {
       return {
         ...common(job, media.get(job.id) ?? [], "/api/admin"),
         role: "admin",
+        followup: followupFor(db, job.id),
+        refunded: (db.prepare("SELECT sum(amount) n FROM refunds WHERE job_id=?").get(job.id) as { n: number | null }).n ?? 0,
+        directCosts: (db.prepare("SELECT labour+materials+other AS n FROM job_costs WHERE job_id=?").get(job.id) as { n: number } | undefined)?.n ?? 0,
+        issueOpen: !!db.prepare("SELECT 1 FROM job_issues WHERE job_id=? AND resolved IS NULL").get(job.id),
         reviews: adminReviews(db, job.id),
         cancel: adminCancel(db, job, now),
         lat: job.lat,
@@ -257,6 +262,7 @@ export function adminFeed(db: Db, now: number): AdminFeed {
         internal: job.internal_at != null,
         payout: invoice
           ? payoutView({
+              review: payoutReview(db, job, now),
               job,
               invoice,
               tradesman: tradeRows.get(invoice.tradesman_id),
@@ -475,7 +481,19 @@ export function tradeGate(tradesman: TradesmanRow, unlocked: boolean, now: numbe
  */
 export function tradeAccountView(db: Db, tradesman: TradesmanRow, viewer: "tradesman" | "admin", secret: string): TradeAccountView {
   const account = accountForTradesman(db, tradesman.id);
-  const invoices = invoicesForTradesman(db, tradesman.id);
+  // A worker sees their own invoice deadline and processing progress only.
+  const invoices = invoicesForTradesman(db, tradesman.id).map((invoice) => {
+    if (!invoice.jobId || invoice.status === "paid") return invoice;
+    const row = db.prepare("SELECT status_changed_at,work_submitted_at FROM jobs WHERE id=? AND status='completed'").get(invoice.jobId) as
+      { status_changed_at: number; work_submitted_at: number | null } | undefined;
+    const payout = db.prepare("SELECT status FROM trade_payouts WHERE invoice_id=? AND status IN ('scheduled','sending')").get(invoice.id);
+    return {
+      ...invoice,
+      deadline: row?.status_changed_at ? row.status_changed_at + 14 * 86400000 : undefined,
+      evidenceAt: row?.work_submitted_at ?? undefined,
+      processing: !!payout,
+    };
+  });
   return {
     viewer,
     account: account ? { email: account.email, createdAt: account.created_at } : null,
@@ -526,6 +544,7 @@ function customerJob(db: Db, job: JobRow, base: string, now: number): CustomerJo
       .map((q) => ({
         id: q.id,
         number: numbers.get(q.id) ?? 0,
+        ...(q.valid_until ? { validUntil: q.valid_until, expired: q.valid_until < ukDay(now) } : {}),
         pricePence: customerPriceOf(q, marginOf(q.tradesman_id)),
         startDate: q.start_date,
         durationText: withoutContactDetails(q.duration_text),
@@ -583,12 +602,18 @@ function customerJob(db: Db, job: JobRow, base: string, now: number): CustomerJo
     options,
     agreed,
     agreedScope,
+    changes: (
+      db.prepare("SELECT amount,reason,decided AS at FROM extras WHERE job_id=? AND quote_id=? AND decision='accept'").all(job.id, job.awarded_quote_id) as NonNullable<
+        CustomerJob["changes"]
+      >
+    ).map(({ amount, reason, at }) => ({ amount, reason, at })),
+    refunds: (db.prepare("SELECT amount,at FROM refunds WHERE job_id=?").all(job.id) as NonNullable<CustomerJob["refunds"]>).map(({ amount, at }) => ({ amount, at })),
     awardedTo,
     awardedTrust,
     terms,
     start: startFor(db, job, "customer", base === CUSTOMER_ACCOUNT_BASE ? `${base}/jobs/${job.id}/calendar` : `${base}/calendar`),
     notBefore: noWorkBefore(job, ukDay(now)),
-    bill: customerBill(job, paymentsForJob(db, job.id), now, undefined, canPayEarly(db, job)),
+    bill: !authorised(db, job) || caseOpen(db, job.id) ? null : customerBill(job, paymentsForJob(db, job.id), now, undefined, canPayEarly(db, job)),
   };
 }
 
@@ -653,4 +678,132 @@ export function apiJob(job: JobRow, externalId: string, media: MediaRow[]): ApiJ
     videos: media.filter((m) => m.kind === "video").length,
     createdAt: job.created_at,
   };
+}
+
+function followupFor(db: Db, id: string) {
+  const row = db.prepare("SELECT source,owner,action,due,lost FROM followups WHERE job_id=?").get(id) as import("@/lib/inbox").Followup | undefined;
+  if (row) return { source: row.source, owner: row.owner, action: row.action, due: row.due, lost: row.lost };
+}
+// A room is scoped to a quote. A customer can only open their own visible offers.
+// Support threads stay separate so that a trade never sees account or billing messages.
+export type ChatActor = { role: import("@/lib/inbox").ChatRole; id: string };
+export function inboxView(db: Db, actor: ChatActor, only?: string): import("@/lib/inbox").Room[] {
+  const staff = actor.role === "staff",
+    admin = actor.role === "admin",
+    trade = actor.role === "trade";
+  if (trade && waitingForSetup(db, actor.id)) return [];
+  const viewer = actor.role + ":" + actor.id;
+  const jobs = db
+    .prepare(
+      `SELECT j.* FROM jobs j WHERE (status!='archived' OR (? AND EXISTS(SELECT 1 FROM customer_payments cp WHERE cp.job_id=j.id AND cp.status='paid'))) AND (? IS NULL OR j.id=?) AND
+   (? OR j.customer_account_id=? OR EXISTS(SELECT 1 FROM quotes q WHERE q.job_id=j.id AND q.tradesman_id=?) OR EXISTS(SELECT 1 FROM surveys s WHERE s.job_id=j.id AND s.tradesman_id=?))`,
+    )
+    .all(+admin, only ?? null, only ?? null, +(admin || staff), actor.role === "customer" ? actor.id : null, trade ? actor.id : null, trade ? actor.id : null) as JobRow[];
+  const result: import("@/lib/inbox").Room[] = [];
+  const history = db.prepare(
+    `SELECT m.*,mr.reason AS report,coalesce(r.seen,0) seen,coalesce(l.until_at,0) until_at FROM messages m LEFT JOIN message_reports mr ON mr.message_id=m.id LEFT JOIN message_reads r ON r.viewer=? AND r.job_id=m.job_id AND r.channel=m.channel LEFT JOIN chat_limits l ON l.viewer=m.sender WHERE m.previous=0 AND m.job_id=? AND m.channel=? AND (m.blocked=0 OR ? OR m.sender=?) ORDER BY m.id DESC LIMIT 100`,
+  );
+  for (const j of jobs) {
+    const channels: { channel: string; label: string; won: boolean }[] = [];
+    if (!trade)
+      channels.push({ channel: "desk", label: j.status === "archived" ? "Archived · refund record" : admin || staff ? "Customer support" : "Sleak Fix support", won: false });
+    const offers = db.prepare("SELECT * FROM quotes WHERE job_id=?").all(j.id) as QuoteRow[];
+    const numbers = optionNumbers(offers);
+    for (const q of offers) {
+      if (staff || j.status === "archived") continue;
+      const won = j.awarded_quote_id === q.id && q.status === "accepted";
+      if (trade && q.tradesman_id !== actor.id) continue;
+      if (trade || admin)
+        channels.push({
+          channel: "help-" + q.id,
+          label: admin ? "Trade support · " + (db.prepare("SELECT name FROM tradesmen WHERE id=?").get(q.tradesman_id) as { name: string }).name : "Sleak Fix support",
+          won: false,
+        });
+      if (!won && !(j.status === "open" && q.status === "submitted" && j.show_prices)) {
+        if (admin && db.prepare("SELECT 1 FROM messages WHERE job_id=? AND channel=? AND (blocked=1 OR id IN (SELECT message_id FROM message_reports))").get(j.id, q.id))
+          channels.push({ channel: q.id, label: "Closed · review", won: false });
+        continue;
+      }
+      const name = admin ? (db.prepare("SELECT name FROM tradesmen WHERE id=?").get(q.tradesman_id) as { name: string }).name : trade ? "Customer" : "Tradesperson";
+      channels.push({ channel: q.id, label: name + (won ? " · Booked" : " · Quote " + numbers.get(q.id)), won });
+    }
+    if (!staff && j.status === "open")
+      for (const s of db.prepare("SELECT id,tradesman_id FROM surveys WHERE job_id=?").all(j.id) as { id: string; tradesman_id: string }[]) {
+        if (trade && s.tradesman_id !== actor.id) continue;
+        if (trade || admin) channels.push({ channel: "help-" + s.id, label: admin ? "Trade support · survey " + s.id.slice(-5) : "Sleak Fix support", won: false });
+        channels.push({ channel: s.id, label: "Survey request · " + s.id.slice(-5), won: false });
+      }
+    for (const room of channels) {
+      const rows = history.all(viewer, j.id, room.channel, +admin, viewer) as {
+        id: number;
+        created_at: number;
+        sender: string;
+        body: string;
+        report:string|null;
+        blocked: number;
+        seen: number;
+        until_at: number;
+      }[];
+      const lines = rows
+        .reverse()
+        .map((r) => ({
+          id: r.id,
+          at: r.created_at,
+          from: r.sender.split(":")[0] as import("@/lib/inbox").ChatLine["from"],
+          body: r.body,
+          mine: r.sender === viewer,
+          blocked: !!r.blocked,
+          ...(admin ? { report:r.report??undefined,restricted: r.until_at > Date.now() } : {}),
+        }));
+      const extra =
+        !staff && room.channel === "desk"
+          ? (db
+              .prepare("SELECT id,amount,reason,base FROM extras WHERE job_id=? AND quote_id=? AND decision IS NULL AND base=? ORDER BY id DESC LIMIT 1")
+              .get(j.id, j.awarded_quote_id, j.customer_price_pence) as import("@/lib/inbox").Room["extra"])
+          : undefined;
+      const costs = admin ? (db.prepare("SELECT labour,materials,other FROM job_costs WHERE job_id=?").get(j.id) as Record<string, number> | undefined) : undefined;
+      const visit = room.won ? bookedVisit(j) : null;
+      result.push({
+        ...room,
+        closed: j.status === "archived" || room.label === "Closed · review",
+        followup: admin && room.channel === "desk" ? followupFor(db, j.id) : undefined,
+        finished: room.channel === "desk" && j.status === "completed",
+        acknowledged: room.channel === "desk" && !!db.prepare("SELECT 1 FROM handovers WHERE job_id=?").get(j.id),
+        visit: visit ? { day: visit.day, time: visit.time } : undefined,
+        job: j.id,
+        title: j.title,
+        ref: j.ref,
+        lines,
+        unread: rows.filter((r) => r.id > r.seen && r.sender !== viewer).length,
+        held: !!db.prepare("SELECT 1 FROM chat_limits WHERE viewer=? AND until_at>?").get(viewer, Date.now()),
+        issue: !trade && !!db.prepare("SELECT 1 FROM job_issues WHERE job_id=? AND resolved IS NULL").get(j.id),
+        extra: extra && { id: extra.id, base: extra.base, reason: extra.reason, amount: extra.amount },
+        costs: costs && [costs.labour, costs.materials, costs.other],
+      });
+    }
+  }
+  return result.sort((a, b) => (b.lines.at(-1)?.id ?? 0) - (a.lines.at(-1)?.id ?? 0));
+}
+
+export function staffView(db: Db) {
+  return (db.prepare("SELECT id,name FROM staff WHERE active=1 ORDER BY name").all() as { id: string; name: string }[]).map((s) => ({ id: s.id, name: s.name }));
+}
+
+// The admin can follow the job across reassignments and closed offers. The active
+// inbox deliberately has narrower membership. Never expose desk or trade support here.
+export function adminHistory(db:Db,job:string,before=Number.MAX_SAFE_INTEGER):import("@/lib/inbox").HistoryPage {
+  const rows=db.prepare(`SELECT m.id,m.created_at,m.sender,m.body,m.blocked,m.previous,m.channel,t.name,t.business_name
+    FROM messages m LEFT JOIN quotes q ON q.job_id=m.job_id AND q.id=m.channel
+    LEFT JOIN surveys s ON s.job_id=m.job_id AND s.id=m.channel
+    LEFT JOIN tradesmen t ON t.id=coalesce(q.tradesman_id,s.tradesman_id)
+    WHERE m.job_id=? AND m.channel!='desk' AND m.channel NOT LIKE 'help-%' AND m.id<?
+    ORDER BY m.id DESC LIMIT 51`).all(job,before) as {
+      id:number; created_at:number;sender:string;body:string;blocked:number;previous:number;channel:string;name:string|null;business_name:string|null
+    }[];
+  const entries=rows.slice(0,50).map(r=>{
+    const from=r.sender.split(":")[0];
+    const trade=r.business_name||r.name||"Former trade · "+r.channel.slice(-5);
+    return {id:r.id,at:r.created_at,author:from==="trade"?trade:from==="customer"?"Customer":from==="system"?"Job update":"Sleak Fix",trade,body:r.body,system:from==="system",blocked:!!r.blocked,previousCustomer:!!r.previous};
+  });
+  return {entries,before:rows.length>50?entries[49].id:null};
 }

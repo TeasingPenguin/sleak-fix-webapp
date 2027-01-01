@@ -94,9 +94,12 @@ function TradeJobBody({
   now,
   refresh,
   onBehalf,
+  draftOwner,
   onOpenAccount,
 }: {
   job: TradeJob;
+  chat?: boolean;
+  draftOwner?: string;
   api: string;
   now: number;
   refresh: () => unknown;
@@ -113,25 +116,28 @@ function TradeJobBody({
 
   if (job.won && job.award) {
     const price = formatPence(job.myQuote?.amountPence ?? 0);
-    const progress = (action: "confirm" | "hand_back" | "finish" | "agree", message: string, agree?: string[]) => run(action, () => api(`${base}/jobs/${job.id}/progress`, { body: { action, ...(agree ? { agree } : {}) } }), message);
+    const progress = (action: "confirm" | "hand_back" | "finish" | "agree", message: string, agree?: string[]) =>
+      run(action, () => api(`${base}/jobs/${job.id}/progress`, { body: { action, ...(agree ? { agree } : {}) } }), message);
     const done = job.status === "completed";
     const underWay = job.status === "in_progress";
     const photosIn = Boolean(job.work && job.work.before.length > 0 && job.work.after.length > 0);
     return (
       <Section title={done ? "Job finished" : "This job is yours"}>
-        {onBehalf && <p className="mb-3 rounded-xl bg-zinc-900 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white">You&apos;re previewing as {onBehalf}. Anything you press here is done for them and recorded as done by you.</p>}
+        {onBehalf && (
+          <p className="mb-3 rounded-xl bg-zinc-900 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white">
+            You&apos;re previewing as {onBehalf}. Anything you press here is done for them and recorded as done by you.
+          </p>
+        )}
         <div className={cn("rounded-2xl p-4 text-white", done ? "bg-sky-700" : "bg-emerald-600")} data-testid="won-card" data-status={job.status}>
           <p className="flex items-center gap-2 text-[15px] font-semibold">
             {done ? <CircleCheckBig className="size-4" /> : underWay ? <Hammer className="size-4" /> : <Trophy className="size-4" />}
-            {done ? `Finished. ${price} is on its way` : underWay ? `You're on this job at ${price}` : `Your price of ${price} was accepted`}
+            {done ? "Work marked finished" : underWay ? `You're on this job at ${price}` : `Your price of ${price} was accepted`}
           </p>
           <p className={cn("mt-1 text-[13px] leading-relaxed", done ? "text-sky-50" : "text-emerald-50")}>
             {done
-              ? photosIn
-                ? job.work?.submittedAt
-                  ? "What you're owed is in your account. Upload your invoice there, or have one made for you."
-                  : "What you're owed is in your account. Press Submit below, then send your invoice from your account."
-                : "What you're owed is in your account. It is paid once your before and after photos or videos are in below."
+              ? photosIn && job.work?.submittedAt
+                ? "Evidence received. Check your account for any invoices due."
+                : "Add and submit your before and after evidence below."
               : underWay
                 ? "Thanks for confirming. Add your photos or videos below, and tell us here when the work is done."
                 : "The customer has said yes. Confirm you'll take it and it's booked in. If you can't after all, hand it back so someone else can."}
@@ -139,7 +145,14 @@ function TradeJobBody({
           <div className="mt-3 flex flex-wrap gap-2">
             {job.status === "awarded" && (
               <>
-                <Button variant="secondary" size="sm" className="h-9 px-3.5" loading={pending === "confirm"} onClick={() => setConfirm(onBehalf ? "book_for" : "book")} data-testid="confirm-job">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-9 px-3.5"
+                  loading={pending === "confirm"}
+                  onClick={() => setConfirm(onBehalf ? "book_for" : "book")}
+                  data-testid="confirm-job"
+                >
                   <Check className="size-4" />
                   Book it in
                 </Button>
@@ -150,7 +163,7 @@ function TradeJobBody({
             )}
             {underWay && (
               <>
-                <Button variant="secondary" size="sm" className="h-9 px-3.5" onClick={() => setConfirm("finish")} data-testid="finish-job">
+                <Button variant="secondary" size="sm" className="h-9 px-3.5" disabled={!!job.notBefore} onClick={() => setConfirm("finish")} data-testid="finish-job">
                   <CircleCheckBig className="size-4" />
                   Mark as finished
                 </Button>
@@ -174,7 +187,9 @@ function TradeJobBody({
               Please confirm the terms for this job
             </p>
             <p className="mt-1 text-[13px] leading-relaxed text-amber-900">
-              {onBehalf ? `It was booked in for ${onBehalf}. They are asked to tick the terms themselves when they open it: only they can.` : `${BRAND.name} booked this in for you. Have a look at the terms and tick them yourself.`}
+              {onBehalf
+                ? `It was booked in for ${onBehalf}. They are asked to tick the terms themselves when they open it: only they can.`
+                : `${BRAND.name} booked this in for you. Have a look at the terms and tick them yourself.`}
             </p>
             {!onBehalf && (
               <Button variant="primary" size="sm" className="mt-3 h-9 px-3.5" onClick={() => setConfirm("agree")} data-testid="agree-job">
@@ -187,7 +202,8 @@ function TradeJobBody({
           <p className="mt-3 flex gap-2.5 rounded-2xl bg-sky-50 px-3.5 py-3 text-[12.5px] leading-relaxed text-sky-950 ring-1 ring-inset ring-sky-200" data-testid="not-before">
             <CalendarClock className="mt-0.5 size-4 shrink-0 text-sky-600" />
             <span>
-              Don&apos;t start, or buy materials, before <strong className="font-semibold">{formatIsoDay(job.notBefore)}</strong>. The customer can still change their mind until then. {BRAND.name} will tell you if that changes.
+              Don&apos;t start, or buy materials, before <strong className="font-semibold">{formatIsoDay(job.notBefore)}</strong>. The customer can still change their mind until
+              then. {BRAND.name} will tell you if that changes.
             </span>
           </p>
         )}
@@ -239,8 +255,9 @@ function TradeJobBody({
           onOpenChange={(open) => !open && setConfirm(null)}
           title="Is the work all done?"
           body={
-            (photosIn ? `${BRAND.name} is told it's finished and ${price} is added to what you're owed.` : `${BRAND.name} is told it's finished and ${price} is added to what you're owed. You haven't added both before and after photos or videos yet: you won't be paid until they are uploaded here.`) +
-            (job.notBefore ? ` This job wasn't due to start before ${formatIsoDay(job.notBefore)}. Only press this if ${BRAND.name} told you it could start sooner.` : "")
+            photosIn
+              ? "Confirm all work is finished. This can send the customer a bill."
+              : "Before or after evidence is missing. Only confirm if the work is finished. This can send the customer a bill."
           }
           confirmLabel="Yes, it's finished"
           tone="primary"
@@ -294,9 +311,7 @@ function TradeJobBody({
   const where = (
     <p className="mt-4 flex gap-2.5 rounded-2xl bg-brand-50 px-3.5 py-3 text-[12.5px] leading-relaxed text-brand-900 ring-1 ring-inset ring-brand-200/70">
       <MapPinned className="mt-0.5 size-4 shrink-0 text-brand-600" />
-      <span>
-        The pin shows the rough area ({job.outcode || job.town}), not the house. You get the full address if the job is yours.
-      </span>
+      <span>The pin shows the rough area ({job.outcode || job.town}), not the house. You get the full address if the job is yours.</span>
     </p>
   );
 
@@ -309,11 +324,7 @@ function TradeJobBody({
           : "This job is closed.";
     return (
       <Section title="Your price">
-        {quote && (
-          <p className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-400">
-            {formatPence(quote.amountPence)}
-          </p>
-        )}
+        {quote && <p className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-400">{formatPence(quote.amountPence)}</p>}
         <p className="mt-1 text-[14px] leading-relaxed text-zinc-600">{text}</p>
       </Section>
     );
@@ -331,6 +342,7 @@ function TradeJobBody({
           </div>
           <QuoteTerms quote={quote} className="mt-3" />
           <ScopeLists scope={quote.scope} included="Included in your price" excluded="Not included" className="mt-3" testId="my-scope" />
+          {quote.validUntil && <p className="text-sm">Price valid until {quote.validUntil}. Update it to extend the offer.</p>}
           {quote.stale && (
             <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] leading-relaxed text-amber-950 ring-1 ring-inset ring-amber-300" data-testid="price-stale">
               The customer has changed what they want. Check their lists, then update your price. They can&apos;t accept it until you do.
@@ -368,8 +380,13 @@ function TradeJobBody({
 
   return (
     <Section title={quote ? "Change your price" : "Send your best price"}>
-      {onBehalf && <p className="mb-3 rounded-xl bg-zinc-900 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white">You&apos;re previewing as {onBehalf}. A price sent from here is saved for them and marked as entered by you.</p>}
+      {onBehalf && (
+        <p className="mb-3 rounded-xl bg-zinc-900 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white">
+          You&apos;re previewing as {onBehalf}. A price sent from here is saved for them and marked as entered by you.
+        </p>
+      )}
       <QuoteForm
+        draftKey={onBehalf || !draftOwner ? undefined : draftOwner + ":" + job.id + ":" + job.scopeVersion + ":" + (quote?.revision ?? 0)}
         job={job}
         initial={quote}
         now={now}
@@ -398,6 +415,22 @@ export function TradeJobSection(props: Parameters<typeof TradeJobBody>[0]) {
   const name = job.award?.customerName;
   return (
     <>
+      {props.chat && job.status === "open" && !job.myQuote && (
+        <button
+          type="button"
+          className="mb-3 rounded-lg bg-orange-50 px-3 py-2 text-sm font-semibold"
+          onClick={async () => {
+            try {
+              await api(base + "/inbox", { body: { job: job.id, channel: "survey", action: "survey" } });
+              toast.success("Survey requested. Follow it in your inbox.");
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : "Try again");
+            }
+          }}
+        >
+          Request a survey before pricing
+        </button>
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-zinc-50 px-3.5 py-2.5 ring-1 ring-inset ring-zinc-200" data-testid="customer-about">
         <span className="text-[12px] font-medium uppercase tracking-wider text-zinc-400">Customer</span>
         {name ? (

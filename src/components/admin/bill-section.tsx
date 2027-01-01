@@ -36,7 +36,7 @@ export function billState(job: AdminJob): BillState {
   const bill = job.bill;
   if (bill.asked) return bill.duePence === 0 ? "paid" : bill.daysLate > 0 ? "overdue" : "due";
   if (bill.paidPence === 0) return "quiet";
-  return bill.pricePence !== null && bill.paidPence >= bill.pricePence ? "paid" : "part";
+  return bill.pricePence !== null && bill.paidPence >= bill.pricePence + bill.lateFeePence ? "paid" : "part";
 }
 
 /* ------------------------------ what the customer owes ------------------------------ */
@@ -109,9 +109,10 @@ export function BillSection({ job, pending, run }: { job: AdminJob; pending: str
       }
     >
       <div className={cn("rounded-2xl p-4 ring-1 ring-inset", state === "overdue" ? "bg-red-50 ring-red-200" : state === "paid" ? "bg-teal-50 ring-teal-200" : "bg-white ring-zinc-200")} data-testid="bill-admin" data-state={state}>
+        {!!job.refunded&&<p className="text-sm font-semibold">Refunds recorded · {formatPence(job.refunded)}. Receipts below are before refunds.</p>}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11.5px] font-medium uppercase tracking-wider text-zinc-400">{state === "paid" ? "Paid in full" : "Still to pay"}</p>
+            <p className="text-[11.5px] font-medium uppercase tracking-wider text-zinc-400">{bill.pricePence!=null&&bill.paidPence-(job.refunded??0)>bill.pricePence+bill.lateFeePence ? "Overpaid · review "+formatPence(bill.paidPence-(job.refunded??0)-bill.pricePence-bill.lateFeePence) : state === "paid" ? "Paid in full" : "Still to pay"}</p>
             <p className="text-[26px] font-semibold tabular-nums leading-none tracking-tight text-zinc-900" data-testid="bill-admin-due">
               {bill.pricePence === null ? "–" : formatPence(state === "paid" ? bill.paidPence : bill.duePence)}
             </p>
@@ -127,7 +128,7 @@ export function BillSection({ job, pending, run }: { job: AdminJob; pending: str
                     : "They can pay early from their page once they've accepted, and are asked to when the job is completed."}
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
+          <div className="flex max-w-full flex-wrap gap-2">
             {finished && bill.pricePence !== null && !bill.asked && (
               <Button variant="primary" size="sm" className="h-9 px-3.5" loading={pending === "bill:ask"} onClick={() => void act("ask", { action: "ask" }, "Their page now asks them to pay")} data-testid="bill-ask">
                 <CreditCard className="size-4" />

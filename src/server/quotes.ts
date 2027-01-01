@@ -1,3 +1,4 @@
+import { ukDay } from "@/lib/late";
 import { VAT_MODE_IDS, type VatMode } from "@/lib/categories";
 import { formatPence } from "@/lib/format";
 import { invoiceTotals, withMargin } from "@/lib/money";
@@ -94,6 +95,7 @@ export function submitQuote(
     throw conflict("The customer has changed what they want. Check it, then send your price.", "scope_changed");
   }
 
+  if (input.validUntil && input.validUntil < ukDay(now)) throw badRequest("Choose today or a later date for your price.");
   const existing = quoteFor(db, job.id, tradesman.id);
   let id: string;
   if (existing) {
@@ -125,6 +127,7 @@ export function submitQuote(
     ).run(id, job.id, tradesman.id, input.amountPence, input.vatMode, input.includesMaterials ? 1 : 0, input.startDate, input.durationText, input.note, by, now, now, input.scopeIn, input.scopeOut, askedVersion);
   }
 
+  db.prepare("UPDATE quotes SET valid_until=? WHERE id=?").run(input.validUntil ?? null, id);
   const changed = existing && existing.status !== "withdrawn";
   logEvent(
     db,
@@ -231,6 +234,7 @@ export function awardQuote(db: Db, jobId: string, quoteId: string, now: number, 
   }
   if (quote.status !== "submitted") throw conflict(byCustomer ? "That price is no longer available." : "That price has been withdrawn.", "quote_withdrawn");
 
+  if (quote.valid_until && quote.valid_until < ukDay(now)) throw conflict("This price has expired. Ask for it to be confirmed again.", "quote_expired");
   const offered = customerPriceOf(quote, marginsOf(db)(quote.tradesman_id));
   let agreed: number;
   if (agreement.by === "customer") {

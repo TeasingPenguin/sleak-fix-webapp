@@ -200,7 +200,7 @@ function BillLine({ label, value, strong = false }: { label: string; value: stri
  * amount is worked out on the server, and they are taken to the payment
  * service's own page to pay it.
  */
-export function PayCard({ bill, acceptUrl, preview }: { bill: CustomerBill; acceptUrl: string; preview: boolean }) {
+export function PayCard({ bill, acceptUrl, preview, refunded=0 }: { refunded?:number; bill: CustomerBill; acceptUrl: string; preview: boolean }) {
   const [busy, setBusy] = useState(false);
 
   if (bill.duePence === 0) {
@@ -211,6 +211,9 @@ export function PayCard({ bill, acceptUrl, preview }: { bill: CustomerBill; acce
         <p className="flex items-center gap-2 text-[15px] font-semibold text-teal-900">
           <CircleCheckBig className="size-4 shrink-0" />
           Paid: {formatPence(bill.paidPence)}
+          {bill.paidPence - refunded > bill.pricePence + bill.lateFeePence && (
+            <span className="block">Overpayment of {formatPence(bill.paidPence - refunded - bill.pricePence - bill.lateFeePence)}. Please contact Sleak Fix to arrange a review.</span>
+          )}
         </p>
         <p className="mt-1 text-[13px] leading-relaxed text-teal-800">Thank you{last ? `. Received ${formatDay(last.paidAt)}${last.method === "card" ? " online" : ""}.` : "."}</p>
       </div>

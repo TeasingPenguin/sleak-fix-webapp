@@ -25,6 +25,7 @@ import { JobPhoto } from "@/components/job/job-photo";
 import { useEscape, useIsDesktop } from "@/lib/client/hooks";
 import { cn } from "@/lib/cn";
 import { formatDay, formatPence, plural, timeAgo } from "@/lib/format";
+import { ukDay } from "@/lib/late";
 import { boardMoney, pipelineOf, pipelines, stepOf, type Pipeline } from "@/lib/job-pipelines";
 import { marginPence } from "@/lib/money";
 import { StageDot } from "@/components/job/stage-dot";
@@ -106,6 +107,9 @@ function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: num
             <span className="truncate">{job.areaLabel || job.town || job.outcode}</span>
           </span>
           <OriginTag job={job} />
+          {job.budgetMax != null && job.quotes.some((q) => q.status === "submitted" && (q.customerPricePence ?? 0) > (job.budgetMax ?? 0) * 100) && (
+            <span className="block text-xs font-semibold text-amber-800">Offer above customer budget</span>
+          )}
         </span>
       </span>
 
@@ -118,7 +122,15 @@ function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: num
         )}
         {stage === "completed" && !job.bill.asked && job.bill.paidPence === 0 && (
           // A finished job whose customer can't pay yet: nothing is on their page until there's a charge and they've been asked.
-          <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800" data-testid="card-not-asked" title={job.bill.pricePence === null ? "Set what you're charging under Money, then press Ask for payment: until then their page has no way to pay" : "Press Ask for payment in the job: until then their page has no way to pay"}>
+          <span
+            className="inline-flex h-5 shrink-0 items-center rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800"
+            data-testid="card-not-asked"
+            title={
+              job.bill.pricePence === null
+                ? "Set what you're charging under Money, then press Ask for payment: until then their page has no way to pay"
+                : "Press Ask for payment in the job: until then their page has no way to pay"
+            }
+          >
             {job.bill.pricePence === null ? "No charge set" : "Not asked to pay"}
           </span>
         )}
@@ -131,14 +143,30 @@ function CardBody({ job, stage, now }: { job: AdminJob; stage: StageId; now: num
             )}
             data-testid="card-payout"
             data-state={job.payout.state}
-            title={job.payout.state === "scheduled" && job.payout.dueAt ? `The tradesman is paid by Stripe on ${formatDay(job.payout.dueAt)} unless you stop it` : (job.payout.error ?? job.payout.reason ?? "")}
+            title={
+              job.payout.state === "scheduled" && job.payout.dueAt
+                ? `The tradesman is paid by Stripe on ${formatDay(job.payout.dueAt)} unless you stop it`
+                : (job.payout.error ?? job.payout.reason ?? "")
+            }
           >
-            {job.payout.state === "scheduled" && job.payout.dueAt ? `Payout ${formatDay(job.payout.dueAt)}` : job.payout.state === "stopped" ? "Payout stopped" : job.payout.state === "failed" ? "Payout failed" : "Paying now"}
+            {job.payout.state === "scheduled" && job.payout.dueAt
+              ? `Payout ${formatDay(job.payout.dueAt)}`
+              : job.payout.state === "stopped"
+                ? "Payout stopped"
+                : job.payout.state === "failed"
+                  ? "Payout failed"
+                  : "Paying now"}
           </span>
         )}
         {job.bill.paidPence > 0 && (
           // What the customer has paid the business, wherever the card is: "Paid" as a column still means the tradesman has been paid.
-          <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800" data-testid="card-customer-paid" title={job.bill.duePence > 0 ? `${formatPence(job.bill.paidPence)} paid, ${formatPence(job.bill.duePence)} still to pay` : `Paid ${formatPence(job.bill.paidPence)} in full`}>
+          <span
+            className="inline-flex h-5 shrink-0 items-center rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800"
+            data-testid="card-customer-paid"
+            title={
+              job.bill.duePence > 0 ? `${formatPence(job.bill.paidPence)} paid, ${formatPence(job.bill.duePence)} still to pay` : `Paid ${formatPence(job.bill.paidPence)} in full`
+            }
+          >
             {job.bill.duePence > 0 ? `Customer paid ${formatPence(job.bill.paidPence)}` : "Customer paid"}
           </span>
         )}
@@ -483,12 +511,35 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
 
   const all = useMemo(() => jobs ?? [], [jobs]);
   const [tab, setTab] = useState<"All Jobs" | Pipeline>("All Jobs");
+  const [source, chooseSource] = useState("");
+  const [attention, showAttention] = useState(false);
+  const urgent = all
+    .filter((j) => !j.isDemo && j.status !== "archived")
+    .flatMap((j) => {
+      const why = [
+        j.followup?.due && j.followup.due <= ukDay(now) && "Follow up",
+        j.status === "in_progress" && (!j.start?.agreed || !j.start.time) && "Confirm visit",
+        j.status === "open" && j.quotes.some((q) => q.status === "submitted" && q.validUntil && q.validUntil < ukDay(now)) && "Price expired",
+        j.status === "open" && j.quotes.some((q) => q.status === "submitted" && now - q.updatedAt > 2 * 86400000) && "Awaiting reply",
+        j.issueOpen && "Problem reported",
+        j.cancel && "Cancellation",
+        j.payout?.state === "failed" && "Transfer failed",
+        j.bill.daysLate > 0 && "Payment late",
+        j.bill.pricePence != null && j.bill.paidPence - (j.refunded ?? 0) > j.bill.pricePence + j.bill.lateFeePence && "Overpayment",
+        j.status === "open" && now - j.createdAt > 86400000 && !j.quotes.some((q) => q.status === "submitted") && "Chase prices",
+        j.invoice?.status === "due" && now - j.statusChangedAt >= 12 * 86400000 && "Supplier payment due",
+        j.status === "completed" && j.invoice && !j.workSubmittedAt && "Check evidence",
+        j.internal && !j.teamJob && j.awardedQuoteId && "Check internal assignment",
+      ].filter(Boolean);
+      return why.length ? [{ j, reason: why.join(" · ") }] : [];
+    });
   const archivedCount = all.filter((job) => stageFor(job) === "archived").length;
 
   const columns = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const out = new Map<StageId, AdminJob[]>();
     for (const job of all) {
+      if (source && (job.followup?.source || job.origin.keyName || job.origin.how) !== source) continue;
       if (words.length > 0) {
         const haystack = `${job.title} ${job.ref} ${job.areaLabel} ${job.town} ${job.postcode} ${job.customer.name} ${tradeLabel(winnerOf(job))}`.toLowerCase();
         if (!words.every((word) => haystack.includes(word))) continue;
@@ -501,7 +552,7 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
     // Whatever moved most recently sits at the top, so a card lands where it was dropped: first in its new column.
     for (const list of out.values()) list.sort((a, b) => Number(moving(b.id)) - Number(moving(a.id)) || b.statusChangedAt - a.statusChangedAt || b.createdAt - a.createdAt);
     return out;
-  }, [all, query, stageFor, moving]);
+  }, [source, all, query, stageFor, moving]);
 
   const visible = [...columns.values()].flat().filter(job => job.status !== "archived" && (tab === "All Jobs" || pipelineOf(job) === tab));
   const money = boardMoney(visible);
@@ -585,11 +636,16 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
               onClick={() => { setTab(name); setShowArchive(false); setCarryId(null); }}>
               {name}
             </button>)}
+        <button type="button" className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-900" onClick={()=>showAttention(!attention)}>Needs attention · {urgent.length}</button>
+        <button type="button" className="rounded-lg bg-white px-2 py-1 text-xs font-semibold" onClick={()=>exportBoard(visible)}>Export CSV</button>
+        <select className="max-w-36 rounded-lg bg-white px-2 text-xs" aria-label="Lead source" value={source} onChange={e=>chooseSource(e.target.value)}><option value="">All sources</option>{[...new Set(all.map(j=>j.followup?.source||j.origin.keyName||j.origin.how))].map(s=><option key={s}>{s}</option>)}</select>
         </nav>
+        {attention&&<div className="scroll-slim max-h-40 overflow-y-auto rounded-lg bg-white p-2 text-xs">{urgent.length===0?"Nothing outstanding":urgent.map(({j,reason})=><button className="block w-full border-b border-zinc-100 p-2 text-left" key={j.id} onClick={()=>onOpen(j.id)}>{j.ref} · {j.title} <strong>{reason} {j.followup?.owner} {j.followup?.action}</strong></button>)}</div>}
+        {query.trim()&&visible.length===1&&<button className="w-full truncate rounded-lg bg-orange-100 px-3 py-2 text-left text-xs font-bold" onClick={()=>onOpen(visible[0].id)}>Open result · {visible[0].ref} · {visible[0].title} →</button>}
         <div className="scroll-slim mt-2 flex gap-5 overflow-x-auto rounded-xl bg-white px-3 py-2 text-xs text-zinc-500" aria-label="Financial summary">
           {([["Customer balance", money.outstanding], ["Received", money.received], ["Subcontractors owed", money.owed], ["Stripe scheduled", money.scheduled], ["Estimated gross profit", money.gross]] as const).map(([label, value]) =>
             <span key={label} className="shrink-0 whitespace-nowrap">{label} <strong className="tabular-nums text-zinc-900">{formatPence(value)}</strong></span>)}
-          <span className="shrink-0">Real jobs only · Profit excludes wages, materials and overheads</span>
+          <span className="shrink-0">Real jobs only · Profit includes recorded costs only</span>
         </div>
       </div>
       {tab !== "All Jobs" ? (
@@ -746,4 +802,20 @@ function CarryDock({ job, current, onPick, onCancel }: { job: AdminJob; current:
       </motion.div>
     </motion.div>
   );
+}
+
+// Export only the jobs in the current view. Keep free text inert in spreadsheet apps.
+function exportBoard(jobs: AdminJob[]) {
+ const rows=[["Job","Source","Owner","Next action","Review date","Reason lost","Balance GBP","Net received GBP","Supplier due GBP","Direct costs GBP","Gross profit GBP"]];
+ for(const j of jobs){
+   if(j.isDemo||j.status==="archived")continue;
+   const m=boardMoney([j]),f=j.followup;
+   rows.push([j.ref,f?.source||j.origin.keyName||j.origin.how,f?.owner??"",f?.action??"",f?.due??"",f?.lost??"",...[m.outstanding,m.received,m.owed,j.directCosts??0,m.gross].map(n=>(n/100).toFixed(2))]);
+ }
+ const csv=rows.map(row=>row.map((s,i)=>'"'+(i<6&&/^\s*[=+@-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"').join(",")).join("\r\n");
+ const link=document.createElement("a");
+ link.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+ link.download="sleak-fix-jobs.csv";
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }

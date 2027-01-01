@@ -383,6 +383,7 @@ export function JobWizard({
                         <p className="mt-1 text-[14px] leading-relaxed text-amber-950">{PHOTOS_MATTER}</p>
                       </div>
                     </div>
+                    {!photosOptional&&BRAND.phone&&<a className="block rounded-xl bg-zinc-900 p-3 text-sm font-semibold text-white" href={"sms:"+BRAND.phone+"?body="+encodeURIComponent("Please call me back about an urgent job. I cannot safely take a photo.")}>Can’t take a photo safely? Request a callback by text</a>}
                     <MediaUploader uploadsUrl={`${base}/uploads`} removeUrl={(id) => `${base}/uploads/${id}`} initial={media.media} onChange={setMedia} />
                     {photosOptional && (
                       <p className="rounded-xl bg-zinc-900 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white" data-testid="photos-optional">

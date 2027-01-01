@@ -298,6 +298,11 @@ const aliceFrom = freshAddress();
     ["POST", `/api/admin/jobs/${mine.id}/award`, { quoteId: aliceQuote }],
     ["PUT", "/api/admin/settings", { marginPercent: 0 }],
     ["GET", "/api/my/feed"],
+    ["GET", "/api/admin/staff"],
+    ["GET", "/api/admin/inbox"],
+    ["GET", "/api/my/inbox"],
+    ["GET", "/api/staff/inbox"],
+    ["GET", `/api/t/${bob.urlKey}/inbox`],
     ["GET", `/api/c/${mine.token}/media/abcdefgh2345`],
   ];
   const got = [];
@@ -1418,8 +1423,10 @@ const aliceFrom = freshAddress();
   record("ticks", "a price can't be accepted with a box unticked, without saying how they are paying or when the work should start, or with anything but the boxes' own names", short.length === 0 && (await feedJob(paula.id)).status === "open", short.join("; "));
 
   // 15b. Words put in somebody's mouth.
+  // The job finished today needs an early start. Exercise the waiting period on its own job below.
+  const earlyTicks = AGREED.agree.map(t => t === "wait" ? "early" : t);
   const accepted = await asPaula("POST", `/api/c/${paula.token}/accept`, {
-    json: { optionId: wesQuote, pricePence: 14000, payingAs: "household", agree: [...AGREED.agree, "norefunds"], scopeSeen: 1, optional: [], start: [{ id: "early", text: "NOREFUNDSEVER" }], wording: "NOREFUNDSEVER", ticked: [{ id: "terms", text: "NOREFUNDSEVER" }], statements: ["NOREFUNDSEVER"], amountPence: 1, termsVersion: "1999-01-01" },
+    json: { optionId: wesQuote, pricePence: 14000, payingAs: "household", agree: [...earlyTicks, "norefunds"], scopeSeen: 1, optional: [], start: [{ id: "early", text: "NOREFUNDSEVER" }], wording: "NOREFUNDSEVER", ticked: [{ id: "terms", text: "NOREFUNDSEVER" }], statements: ["NOREFUNDSEVER"], amountPence: 1, termsVersion: "1999-01-01" },
   });
   const kept = await feedJob(paula.id);
   const said = JSON.stringify(kept.agreements);
@@ -1427,7 +1434,7 @@ const aliceFrom = freshAddress();
   record(
     "ticks",
     "what somebody is recorded as agreeing to is the app's own wording, at the app's own figure, whatever is sent along with the ticks",
-    accepted.status === 200 && !/NOREFUNDS|norefunds|1999-01-01/.test(said) && last?.amountPence === 14000 && last?.ticked.map((t) => t.id).join() === AGREED.agree.join() && last?.ticked[0].text.startsWith("I understand my cancellation options") && last?.ticked[1].text.includes("£140"),
+    accepted.status === 200 && !/NOREFUNDS|norefunds|1999-01-01/.test(said) && last?.amountPence === 14000 && last?.ticked.map((t) => t.id).join() === earlyTicks.join() && last?.ticked[0].text.startsWith("I understand my cancellation options") && last?.ticked[1].text.includes("£140"),
     `${accepted.status}, recorded at ${last?.amountPence}`,
   );
 
@@ -1495,16 +1502,21 @@ const aliceFrom = freshAddress();
     `own ${own.status}, admin ${adminSees.status}, loser ${lous.status}/${lousCookie.status}, stranger ${stranger.status}, customer ${viaCustomer.status}, wrong job ${wrongJob.status}`,
   );
 
-  const flood = await Promise.all(Array.from({ length: 30 }, () => asWes("POST", `${photos}?phase=after`, upload(jpeg)).then((r) => r.status)));
+  const afterPhoto = await sharp({ create: { width: 700, height: 700, channels: 3, background: { r: 160, g: 130, b: 140 } } }).jpeg().toBuffer();
+  const flood = await Promise.all(Array.from({ length: 30 }, () => asWes("POST", `${photos}?phase=after`, upload(afterPhoto)).then((r) => r.status)));
   const keptAfter = (await feedJob(paula.id)).workPhotos.filter((p) => p.phase === "after").length;
   record("work photos", "30 sent at once: a dozen are kept and the rest refused", keptAfter === 12 && flood.filter((status) => status === 201).length === 12, `${keptAfter} kept, ${flood.filter((status) => status === 201).length} taken`);
 
-  // 15e2. Agreeing a start date, and the tradesman's invoice. Paula chose to wait out her 14 days.
+  // 15e2. Agreeing a start date, and the tradesman's invoice. Another customer chose to wait out their 14 days.
+  const waiting = await job("Fixture awaiting start");
+  const waitingQuote = await price(waiting.id, wes.id, 10000);
+  await asPaula("POST", `/api/c/${waiting.token}/accept`, { json: { optionId: waitingQuote, pricePence: 14000, ...AGREED } });
+  await asWes("POST", `/api/t/${wes.urlKey}/jobs/${waiting.id}/progress`, { json: { action: "confirm", agree: BOOKED } });
   const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
   const farOff = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
   const wesStart = `/api/t/${wes.urlKey}/jobs/${paula.id}/start`;
   const paulaStart = `/api/c/${paula.token}/start`;
-  const insideWait = [await asWes("POST", wesStart, { json: { action: "suggest", startOn: soon, startTime: "09:00" } }), await asPaula("POST", paulaStart, { json: { action: "suggest", startOn: soon, startTime: "09:00" } })].map((r) => r.status);
+  const insideWait = [await asWes("POST", `/api/t/${wes.urlKey}/jobs/${waiting.id}/start`, { json: { action: "suggest", startOn: soon, startTime: "09:00" } }), await asPaula("POST", `/api/c/${waiting.token}/start`, { json: { action: "suggest", startOn: soon, startTime: "09:00" } })].map((r) => r.status);
   const loserStart = await asLou("POST", `/api/t/${lou.urlKey}/jobs/${paula.id}/start`, { json: { action: "suggest", startOn: farOff, startTime: "09:00" } });
   const strangerStart = await call("POST", wesStart, { from: freshAddress(), json: { action: "suggest", startOn: farOff, startTime: "09:00" } });
   const wesSays = await asWes("POST", wesStart, { json: { action: "suggest", startOn: farOff, startTime: "09:00", by: "customer", agreed: true } });
@@ -1606,7 +1618,7 @@ const aliceFrom = freshAddress();
   const dee = await job("Break-in test: Dee's door");
   const deeQuote = await price(dee.id, wes.id, 10000);
   const asDee = visitorOf();
-  await asDee("POST", `/api/c/${dee.token}/accept`, { json: { optionId: deeQuote, pricePence: 14000, ...AGREED } });
+  await asDee("POST", `/api/c/${dee.token}/accept`, { json: { optionId: deeQuote, pricePence: 14000, ...AGREED, agree: earlyTicks } });
   await asWes("POST", `/api/t/${wes.urlKey}/jobs/${dee.id}/progress`, { json: { action: "confirm", agree: BOOKED } });
   await asWes("POST", `/api/t/${wes.urlKey}/jobs/${dee.id}/progress`, { json: { action: "finish" } });
   const presses = await Promise.all(Array.from({ length: 20 }, () => asDee("POST", `/api/c/${dee.token}/pay`, { json: {} }).then(async (r) => ({ status: r.status, body: await jsonOf(r) }))));

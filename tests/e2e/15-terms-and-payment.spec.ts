@@ -110,6 +110,8 @@ test("from the first tick to paid by card: both sides agree, the photos go in, a
   await accepting.getByTestId("tick-pay").click({ position: { x: 22, y: 22 } });
   await expect(accepting.getByTestId("accept-confirm")).toBeDisabled();
   await accepting.getByTestId("tick-pay").click({ position: { x: 22, y: 22 } });
+  // This scenario finishes today. The wait option must prevent immediate completion.
+  await accepting.getByTestId("start-early").click();
   await accepting.getByTestId("accept-confirm").click();
 
   const agreed = tracker.getByTestId("price-agreed");
@@ -124,16 +126,16 @@ test("from the first tick to paid by card: both sides agree, the photos go in, a
 
   let seen = await adminJob(admin, job.id);
   expect(seen).toMatchObject({ status: "awarded", payingAs: "household", customerToConfirm: false });
-  expect(seen.notBefore).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  expect(seen.agreements[1]).toMatchObject({ party: "customer", stage: "accept", amountPence: 14000, payingAs: "Private customer", earlyStart: false, via: "link" });
-  expect(seen.agreements[1].ticked.map((t) => t.id)).toEqual(["options", "terms", "scope", "contract", "pay", "direct", "wait"]);
+  expect(seen.notBefore).toBeNull();
+  expect(seen.agreements[1]).toMatchObject({ party: "customer", stage: "accept", amountPence: 14000, payingAs: "Private customer", earlyStart: true, via: "link" });
+  expect(seen.agreements[1].ticked.map((t) => t.id)).toEqual(["options", "terms", "scope", "contract", "pay", "direct", "early"]);
 
   /* The tradesman books it in: seven boxes, and no payment without photos. */
   const trader = await visitor(browser);
   const won = await openWonJob(trader.page, trade, title);
   await expect(won).toContainText("Your price of £100 was accepted");
   const detail = trader.page.getByTestId("job-detail");
-  await expect(detail.getByTestId("not-before")).toContainText("Don't start, or buy materials, before");
+  await expect(detail.getByTestId("not-before")).toHaveCount(0);
   await expect(detail).not.toContainText("£140");
   await won.getByTestId("confirm-job").click();
   const booking = trader.page.getByTestId("book-dialog");
@@ -167,7 +169,7 @@ test("from the first tick to paid by card: both sides agree, the photos go in, a
   await won.getByTestId("finish-job").click();
   await trader.page.getByRole("button", { name: "Yes, it's finished" }).click();
   await expect(won).toHaveAttribute("data-status", "completed");
-  await expect(won).toContainText("Press Submit below, then send your invoice from your account.");
+  await expect(won).toContainText("Add and submit your before and after evidence");
 
   /* The work is finished, so the customer is asked to pay, and pays by card. */
   const bill = tracker.getByTestId("bill");
@@ -219,7 +221,7 @@ test("from the first tick to paid by card: both sides agree, the photos go in, a
   const agreements = window.getByTestId("agreement");
   await expect(agreements).toHaveCount(3);
   await expect(agreements.nth(1)).toContainText("Customer: accepted the price");
-  await expect(agreements.nth(1)).toContainText("£140 · private customer · chose to wait out their 14 days");
+  await expect(agreements.nth(1)).toContainText("£140 · private customer · asked for it to start as soon as possible");
   await agreements.nth(1).getByText("What they ticked").click();
   await expect(agreements.nth(1)).toContainText("I'm booking this work at £140, due within 7 days of the work being finished, and I agree to the terms.");
   await expect(agreements.nth(2)).toContainText("Tradesman: booked it in");

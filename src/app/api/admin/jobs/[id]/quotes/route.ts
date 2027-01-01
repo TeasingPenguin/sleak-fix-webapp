@@ -16,13 +16,13 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = handle(async (request, { params }: Ctx) => {
   await requireAdmin();
   const { id } = await params;
-  const { tradesmanId, ...input } = await readJson(request, adminQuoteSchema);
+  const { tradesmanId, confirmSubcontract, ...input } = await readJson(request, adminQuoteSchema);
   const tradesman = getTradesman(db(), tradesmanId);
   if (!tradesman) throw notFound("That tradesman no longer exists.");
   const job = requireJob(db(), id);
   // Under way or done: this is who is doing it (instead of anybody before), and their price is accepted with it.
   if (isWonStatus(job.status)) {
-    const after = assignWinner(db(), id, tradesman, input, Date.now());
+    const after = assignWinner(db(), id, tradesman, input, Date.now(), confirmSubcontract);
     // The last one's unpaid invoice went, and with it any file they had sent.
     void deleteKeys(uploadsRoot(), takeStaleFiles(db()));
     return json({ id: after.awarded_quote_id }, { status: 201 });

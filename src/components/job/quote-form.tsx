@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { VAT_MODES, VAT_MODE_IDS, type VatMode } from "@/lib/categories";
 import { ApiFailure, errorMessage } from "@/lib/client/api";
 import { formatBudget, parsePounds, todayIso } from "@/lib/format";
@@ -21,7 +21,7 @@ function penceToInput(pence: number): string {
  * as `before`).
  */
 export function QuoteForm({
-  job,
+  draftKey, job,
   initial,
   now,
   submitLabel,
@@ -31,6 +31,7 @@ export function QuoteForm({
   canSubmit = true,
   needsScope = true,
 }: {
+  draftKey?:string;
   job: Pick<JobDTO, "budgetMin" | "budgetMax" | "scope" | "scopeVersion">;
   initial?: QuoteDTO | null;
   now: number;
@@ -44,20 +45,38 @@ export function QuoteForm({
   needsScope?: boolean;
 }) {
   // The customer's lists as they were when this opened. If they change, the form says so, and they have to be looked at again.
+  const [saved] = useState(() => {
+    try {
+      return draftKey
+        ? (JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as Partial<
+            Record<"scopeIn" | "scopeOut" | "amount" | "note" | "duration" | "startDate" | "validUntil", string> & { materials: boolean; vatMode: VatMode }
+          >)
+        : null;
+    } catch {
+      return null;
+    }
+  });
   const [askedVersion, setAskedVersion] = useState(job.scopeVersion);
-  const [scopeIn, setScopeIn] = useState(initial?.scope.included ?? "");
-  const [scopeOut, setScopeOut] = useState(initial?.scope.excluded ?? "");
+  const [scopeIn, setScopeIn] = useState(saved?.scopeIn ?? initial?.scope.included ?? "");
+  const [scopeOut, setScopeOut] = useState(saved?.scopeOut ?? initial?.scope.excluded ?? "");
   const changed = askedVersion !== job.scopeVersion;
-  const [amount, setAmount] = useState(initial ? penceToInput(initial.amountPence) : "");
-  const [vatMode, setVatMode] = useState<VatMode>(initial?.vatMode ?? "none");
-  const [materials, setMaterials] = useState(initial?.includesMaterials ?? true);
-  const [startDate, setStartDate] = useState(initial?.startDate ?? "");
-  const [duration, setDuration] = useState(initial?.durationText ?? "");
-  const [note, setNote] = useState(initial?.note ?? "");
+  const [amount, setAmount] = useState(saved?.amount ?? (initial ? penceToInput(initial.amountPence) : ""));
+  const [vatMode, setVatMode] = useState<VatMode>(saved?.vatMode ?? initial?.vatMode ?? "none");
+  const [materials, setMaterials] = useState(saved?.materials ?? initial?.includesMaterials ?? true);
+  const [startDate, setStartDate] = useState(saved?.startDate ?? initial?.startDate ?? "");
+  const [validUntil, setValidUntil] = useState(saved?.validUntil ?? initial?.validUntil ?? "");
+  const [duration, setDuration] = useState(saved?.duration ?? initial?.durationText ?? "");
+  const [note, setNote] = useState(saved?.note ?? initial?.note ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (draftKey)
+      try {
+        sessionStorage.setItem(draftKey, JSON.stringify({ amount, vatMode, scopeIn, scopeOut, materials, startDate, duration, note, validUntil }));
+      } catch {}
+  }, [draftKey, amount, vatMode, scopeIn, scopeOut, materials, startDate, duration, note, validUntil]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -67,6 +86,7 @@ export function QuoteForm({
       vatMode,
       includesMaterials: materials,
       startDate: startDate || null,
+      validUntil: validUntil || undefined,
       durationText: duration,
       note,
       scopeIn,
@@ -86,6 +106,10 @@ export function QuoteForm({
     setBusy(true);
     try {
       await onSubmit(parsed.data);
+      if (draftKey)
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {}
     } catch (error) {
       if (error instanceof ApiFailure && Object.keys(error.fields).length > 0) setErrors(error.fields);
       else setFormError(errorMessage(error));
@@ -97,6 +121,9 @@ export function QuoteForm({
   return (
     <form onSubmit={submit} noValidate className="space-y-4" data-testid="quote-form">
       {before}
+      {draftKey&&<div className="flex flex-wrap gap-2 text-xs text-zinc-600"><span>Draft saved in this tab</span>
+      <button type="button" className="underline" onClick={()=>{try{sessionStorage.setItem("scope:"+draftKey.split(":")[0],JSON.stringify([scopeIn,scopeOut]))}catch{}}}>Save scope template</button>
+      <button type="button" className="underline" onClick={()=>{try{const data=sessionStorage.getItem("scope:"+draftKey.split(":")[0]);if(data){const [a,b]=JSON.parse(data);setScopeIn(a);setScopeOut(b)}else setFormError("Save a scope in this tab first.")}catch{}}}>Use template</button></div>}
       <ScopeLists scope={job.scope} included="The customer wants included" excluded="The customer wants left out" className="" testId="quote-asked" />
       {changed && (
         <div className="rounded-xl bg-amber-50 px-3.5 py-3 text-[13px] leading-relaxed text-amber-950 ring-1 ring-inset ring-amber-300" role="alert" data-testid="asked-changed">
@@ -133,6 +160,7 @@ export function QuoteForm({
 
       <div className="grid grid-cols-2 gap-3">
         <TextField label="Earliest start" optional type="date" name="startDate" min={todayIso(now)} value={startDate} onChange={(event) => setStartDate(event.target.value)} error={errors.startDate} />
+        <TextField label="Price valid until" type="date" optional name="validUntil" min={todayIso(now)} value={validUntil} onChange={event=>setValidUntil(event.target.value)} error={errors.validUntil}/>
         <TextField label="How long" optional name="duration" placeholder="Half a day" maxLength={60} value={duration} onChange={(event) => setDuration(event.target.value)} error={errors.durationText} />
       </div>
 

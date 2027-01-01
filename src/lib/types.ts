@@ -46,6 +46,7 @@ export type TradesmanRef = {
 };
 
 export type QuoteDTO = {
+  validUntil?: string;
   id: string;
   jobId: string;
   amountPence: number;
@@ -512,6 +513,8 @@ export type PendingSignupDTO = {
  * from, what the tradesman is paid, or how the figure is made up.
  */
 export type PriceOption = {
+  expired?: boolean;
+  validUntil?: string;
   /** Sent back when they accept it. */
   id: string;
   /** "Price 1", "Price 2": the order the prices came in, so a number stays put as more arrive. */
@@ -591,6 +594,10 @@ export type PublicMapJob = {
 export type PublicJob = { category: CategoryId; town: string; lat: number; lng: number; media: MediaDTO[] };
 
 export type AdminJob = JobCommon & {
+  followup?: import("./inbox").Followup;
+  refunded?: number;
+  directCosts?: number;
+  issueOpen?: boolean;
   role: "admin";
   /** Both sides' reviews of each other, once the job is finished. */
   reviews: AdminReview[];
@@ -694,6 +701,8 @@ export type TradeJob = JobCommon & {
 };
 
 export type CustomerJob = JobCommon & {
+  changes?: { amount: number; reason: string; at: number }[];
+  refunds?: { amount: number; at: number }[];
   role: "customer";
   /** Their review of the tradesman, once the job is finished. */
   review: ReviewSlot | null;
@@ -748,6 +757,9 @@ export type JobDTO = AdminJob | TradeJob | CustomerJob;
 /* --------------------------------- invoices --------------------------------- */
 
 export type InvoiceDTO = {
+  deadline?: number;
+  evidenceAt?: number;
+  processing?: boolean;
   id: string;
   /** e.g. `INV-1001`. */
   number: string;

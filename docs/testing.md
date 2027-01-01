@@ -126,3 +126,18 @@ Chrome, the better part of an hour, and nothing else using the same ports.
 
 All of it has been written and run on Linux, and the checks on GitHub run on Ubuntu.
 Nothing here has been tried on Windows.
+
+## Inbox and settlement regression checks
+
+- `tests/unit/inbox.test.ts` covers rival quotes, unrelated accounts, customer and trade
+  support, reporting, restrictions, appeals, milestones, read receipts, extras, cases,
+  refund limits, private costs, surveys, expiry and visit conflicts.
+- `tests/unit/payout-safety.test.ts` records the 14 checks from the January role audit.
+  They run against simulated time and a stand-in payment service.
+- `tests/e2e/29-inbox.spec.ts` exercises a signed-in mobile customer and trade on separate
+  browser sessions, then a support account and revocation. The privacy checks also cover
+  PIN-only access. The account invoice flow tries a duplicate before using a different
+  after photo.
+- Use distinct before and after photos for normal completion tests. For work completed
+  immediately, choose the early start explicitly. Exercise the waiting period separately.
+  Keep demo jobs and all external services isolated as described above.

@@ -1,7 +1,8 @@
 import { JOB_STATUS_IDS, isWonStatus, type JobStatus } from "@/lib/categories";
 import type { PaymentInput, QuoteInput } from "@/lib/schemas";
 import { checkMove, stageOf, type Movable, type StageId } from "@/lib/stages";
-import { recordBooked, tradesmanAgreement, type Signer } from "./agreements";
+import { ukDay } from "@/lib/late";
+import { noWorkBefore, recordBooked, tradesmanAgreement, type Signer } from "./agreements";
 import type { Db, InvoiceRow, JobRow, QuoteRow, TradesmanRow } from "./db";
 import { AppError, badRequest, conflict } from "./errors";
 import { logEvent } from "./events";
@@ -160,7 +161,7 @@ const tradeName = (t: TradesmanRow) => t.business_name || t.name;
  * charged stays the same, and so does anything they were asked to pay, or have paid. A tradesman
  * already paid for the job can't be swapped out: undo that payment first.
  */
-export function assignWinner(db: Db, jobId: string, tradesman: TradesmanRow, input: QuoteInput, now: number): JobRow {
+export function assignWinner(db: Db, jobId: string, tradesman: TradesmanRow, input: QuoteInput, now: number, confirmSubcontract = false): JobRow {
   return db.transaction((): JobRow => {
     const job = requireJob(db, jobId);
     assertNotSending(db, jobId);
@@ -169,9 +170,14 @@ export function assignWinner(db: Db, jobId: string, tradesman: TradesmanRow, inp
     if (job.awarded_quote_id && invoice?.status === "paid") {
       throw conflict("You've already paid the tradesman for this job. Drag it back to Completed to undo that payment first.", "move_blocked");
     }
+    // A manual Internal override must not silently swallow an outside invoice.
+    if ((job.internal_at != null || job.team_job) && !tradesman.team_member && !confirmSubcontract)
+      throw conflict("Confirm the switch from internal work to a subcontractor before assigning this job.", "confirm_subcontract");
     const stage = job.status;
     const charge = job.customer_price_pence;
-    const was = job.awarded_quote_id ? db.prepare("SELECT t.* FROM quotes q JOIN tradesmen t ON t.id = q.tradesman_id WHERE q.id = ?").get(job.awarded_quote_id) as TradesmanRow | undefined : undefined;
+    const was = job.awarded_quote_id
+      ? (db.prepare("SELECT t.* FROM quotes q JOIN tradesmen t ON t.id = q.tradesman_id WHERE q.id = ?").get(job.awarded_quote_id) as TradesmanRow | undefined)
+      : undefined;
     if (job.awarded_quote_id) {
       db.prepare("UPDATE quotes SET status = 'declined', updated_at = ? WHERE id = ?").run(now, job.awarded_quote_id);
       db.prepare(`UPDATE jobs SET ${FORGET_WINNER} WHERE id = ?`).run(jobId);
@@ -183,11 +189,15 @@ export function assignWinner(db: Db, jobId: string, tradesman: TradesmanRow, inp
     awardQuote(db, jobId, quote.id, now, { by: "admin", pricePence: charge ?? undefined });
     // Back where it was, with when it got there unchanged, and still asking for what it was asking for.
     db.prepare(
-      "UPDATE jobs SET internal_at = CASE WHEN team_job = 1 AND ? = 'completed' THEN ? ELSE ? END, status = ?, status_changed_at = ?, payment_asked_at = ?, payment_due_on = ?, late_fee_pence = ?, late_fee_note = ?, updated_at = ? WHERE id = ?",
-    ).run(stage, now, job.team_job ? null : job.internal_at, stage, job.status_changed_at, job.payment_asked_at, job.payment_due_on, job.late_fee_pence, job.late_fee_note, now, jobId);
+      "UPDATE jobs SET internal_at = CASE WHEN team_job = 1 AND ? = 'completed' THEN ? ELSE NULL END, status = ?, status_changed_at = ?, payment_asked_at = ?, payment_due_on = ?, late_fee_pence = ?, late_fee_note = ?, updated_at = ? WHERE id = ?",
+    ).run(stage, now, stage, job.status_changed_at, job.payment_asked_at, job.payment_due_on, job.late_fee_pence, job.late_fee_note, now, jobId);
     if (stage === "completed") ensureInvoice(db, requireJob(db, jobId), now, "admin");
     if (was && was.id !== tradesman.id) {
-      logEvent(db, { type: "job.reassigned", actor: "admin", jobId, tradesmanId: tradesman.id, summary: `${job.ref} ${job.title} moved from ${tradeName(was)} to ${tradeName(tradesman)}` }, now);
+      logEvent(
+        db,
+        { type: "job.reassigned", actor: "admin", jobId, tradesmanId: tradesman.id, summary: `${job.ref} ${job.title} moved from ${tradeName(was)} to ${tradeName(tradesman)}` },
+        now,
+      );
     }
     return requireJob(db, jobId);
   })();
@@ -245,6 +255,7 @@ export function agreeToJob(db: Db, job: JobRow, tradesman: TradesmanRow, signed:
  */
 export function handBackJob(db: Db, job: JobRow, tradesman: TradesmanRow, by: "tradesman" | "admin", now: number): JobRow {
   const quote = requireWon(db, job, tradesman);
+  if (db.prepare("SELECT 1 FROM cancel_requests WHERE job_id=? AND outcome IS NULL").get(job.id)) throw conflict("Resolve the cancellation before handing this job back.");
   if (job.status === "completed") throw conflict("This job is finished, so it can't be handed back.", "job_closed");
   db.transaction(() => {
     db.prepare("UPDATE quotes SET status = 'submitted', updated_at = ? WHERE job_id = ? AND status = 'declined'").run(now, job.id);
@@ -270,6 +281,8 @@ export function handBackJob(db: Db, job: JobRow, tradesman: TradesmanRow, by: "t
 export function finishJob(db: Db, job: JobRow, tradesman: TradesmanRow, by: "tradesman" | "admin", now: number): JobRow {
   requireWon(db, job, tradesman);
   if (job.status === "completed") return job;
+  if (noWorkBefore(job, ukDay(now))) throw conflict("Wait for the customer’s chosen start date.", "wait");
+  if (db.prepare("SELECT 1 FROM cancel_requests WHERE job_id=? AND outcome IS NULL").get(job.id)) throw conflict("Resolve the cancellation first.");
   return db.transaction((): JobRow => {
     const done = setJobStatus(db, job.id, "completed", now, {
       actor: by,

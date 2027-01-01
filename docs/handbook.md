@@ -148,8 +148,8 @@ without an agreed time goes straight to **In progress**.
 The summary counts matching real jobs outside the archive. Received includes early and
 partial payments. Customer balance covers finished work. Scheduled Stripe transfers are
 part of the amount owed to subcontractors. Estimated gross profit uses finished charges
-plus late fees less recorded subcontractor invoice totals. It excludes wages, materials,
-overheads and work without a known charge or cost. In the pipeline tabs, grey totals show
+plus late fees less supplier invoices, recorded direct costs and refunds beyond any excess
+payment. It excludes unrecorded costs and work without a known charge or cost. In the pipeline tabs, grey totals show
 charges, customer balances in collection columns and invoice totals in the payout column.
 
 ### Finding one tradesman or customer among many
@@ -786,22 +786,111 @@ the key beside it. So where `data/` is backed up, set `ID_CHECKS_DIR` to somewhe
 isn't. Nothing is lost by leaving it out: a picture that goes missing is one a tradesman
 is asked to send again.
 
-## Not built yet
+## Messages, notifications and visits
 
-- Sending a customer their link automatically (today it drafts the message and you send it).
-- Notifications when a job or price arrives, or when a customer accepts one (the map and the
-  customer's page update themselves every few seconds while open, and it is in your activity list).
-- Emailing anything but the sign-up code: a password reset is still a link you pass on.
-- ID checks by a service (Stripe Identity, Yoti and the like). The tick is given by you, from two photos or in person.
-- Staff sign-ins. Everybody who checks IDs or does anything else as the admin uses the one passcode, and the activity list can't say which of them it was.
+![The booked job conversation with both agreements and the confirmed visit](screenshots/admin-inbox.webp)
+
+When you open a job as admin, **Customer and trade chat** previews the latest exchange.
+Select **View history** for every direct conversation, newest first, including earlier
+bidders, withdrawn prices, survey requests and archived jobs. **Load older messages**
+goes back another 50 entries. Blocked messages are labelled so you know they were never
+delivered. Customer and trade support threads stay separate in the inbox.
+
+![Admin viewing the customer and tradesperson conversation inside a job](screenshots/admin-history.webp)
+
+Sign in and press the bell. Search for a job title or reference, or open **Job messages**
+inside a job. A customer can also choose **Ask about this price** beside a specific offer.
+An account is needed for conversations. The existing link and PIN routes still work for
+posting, quoting, booking and completing work.
+
+- Each visible offer has a separate conversation. Another bidder cannot read it.
+  Once awarded, the direct conversation stays with the winner. A trade can request a
+  survey before quoting. The request opens a separate conversation while the job is open.
+- Select **Visits on** to see agreed appointments for a day in time order. Two visits for
+  the same trade cannot be agreed for the same time. A trade can post **On my way**,
+  **Delayed**, **On site**, **No access** or **Return visit needed**. These are updates.
+  Changing the booking still requires agreement on the new day and time.
+- The bell counts unread messages. A popup takes you to the conversation. Proposals,
+  agreements, price updates, the work and payment requests appear in the relevant
+  conversations. Payment notices go to the customer desk only. The inbox displays the
+  latest 100 entries in each conversation. Background browser alerts are optional for
+  this tab and depend on browser support. Closing the app stops live alerts.
+- If a real job has no submitted price after a day, the desk gets one reminder. This
+  does not text nearby tradespeople. Use **Alert Local Tradesman** separately.
+- The quote form saves drafts and a reusable scope template in that tab. A valid-until
+  date is optional. Once it passes in the UK, the trade must send a fresh price.
+- If taking a photo is unsafe, a customer can request a callback by text where a business
+  number is configured. They still have to send the text. Staff can enter a job without
+  media and add the pictures later.
+
+### Moderating direct conversations
+
+Keep contact and payment on Sleak Fix. A suspected phone number, outside contact request,
+private price or payment arrangement is held before delivery. The sender can rewrite it.
+An ordinary message can also be reported. Use **Report message** with a reason. A report
+goes to support and leaves the original conversation intact.
+
+From the admin inbox choose **Review blocked or reported messages**. Check the evidence,
+hear both sides in their separate support conversations and record the reason for any
+decision. **Pause chat for 24 hours** applies to direct conversations across that account.
+**Restore chat** lifts it early. The person can still reach support to appeal and use the
+job and payment controls. A chat pause never deducts a fee or withholds an invoice.
+The filter can make mistakes and cannot observe what people do outside the app.
+
+Under **Manage support staff**, give each support worker a separate name and password
+of at least 14 characters. They sign in at `/staff`. They can read and reply to customer
+support conversations. The admin retains access to direct chat moderation, trade support,
+price changes, documents, bank details and payment decisions. Disable a staff account to
+end access. Support replies appear under the staff member's name in the activity log.
+
+### Extras, problems and payment records
+
+Use the customer support conversation for changes to the job. **Propose extra** records
+the scope and additional amount. A signed-in customer sees the new total and can decline
+or accept with an obligation to pay. A changed base price invalidates a pending offer.
+An admin cannot accept an extra on the customer's behalf.
+
+On completion, **Looks good** acknowledges the work. It moves no money. **Report a problem**
+opens a case under the job reference. Requests for payment and automatic transfers pause
+for review. Check any in-flight checkout or transfer before taking another action.
+**Resolve case** records the outcome for the customer. Keep watching the supplier deadline
+even while a case is open. Customers with a visible paid or part-paid bill can download
+a text record of the scope, approved extras, receipts and recorded refunds.
+
+### Daily admin checks
+
+1. Open **Needs attention** on the board. Check cancellations, cases, failed transfers,
+   overpayments, missing evidence, approaching supplier deadlines, old offers and visits
+   without an agreed time. Use **Follow-up** in the customer desk to record the source,
+   owner, next action, review day or reason lost. Those fields are private to admin.
+2. Enter wages, parts and other direct costs under **Job costs**. The board shows cash
+   received after refunds, balances, subcontractor debt and estimated gross profit.
+   **Export CSV** downloads the filtered real jobs. Only recorded costs count.
+3. Confirm the switch when assigning an internal job to an outside trade. A completed
+   subcontracted job raises an invoice. A team job has no supplier payout.
+4. Review a bill against the agreement, the chosen start and the visit. Identical files
+   cannot serve as both before and after evidence. Check the content yourself too.
+   Automatic transfers require submitted evidence and cleared funds. A stop follows
+   the job if its invoice changes. Review a reversed transfer before resuming. Where
+   Stripe's response is unclear, reconcile it in Stripe before any manual payment.
+5. Make a refund at the bank or in Stripe first. Use **Log refund** with its unique
+   reference and amount. This records a refund already made and leaves the original receipt
+   intact. Reconcile the balance manually. After a refund, settle the trade manually.
+   A customer paying late does not extend the 14-day commitment to the tradesperson.
+
+Stripe Identity can verify an account holder's document and selfie. Only Stripe can
+provide that verification tick. The admin's own ID review remains a separate check.
+
+## Still manual or limited
+
+- Sending a customer their link, password reset, agreement or reminder by email.
+- Alerts after the app has been closed.
+- Separating dispatch, identity review and finance into additional staff roles.
 - Reading Facebook ratings automatically, until Meta has approved an app for it.
-- Sending money to a tradesman, and refunding a customer: both are done at your bank or
-  in Stripe, and written down here.
-- Emailing a customer what they agreed to, a receipt (Stripe sends its own), or a
-  reminder that a payment is due.
-- Written approval of extras with a new price, a record of a dispute, and a button for
-  the customer to say the work is finished. Today these are a conversation with you.
-- Showing the customer the before and after photos.
+- Returning money to customers through the bank or Stripe.
+- Showing the customer approved handover images. Work evidence stays private.
+- Restoring unfinished photo uploads after closing the browser.
+- Checking overlaps across full visit durations or independent crews under one profile.
 - CIS deductions and the VAT reverse charge on an invoice.
 - Videos over 700 MB. Bigger ones than 8 MB are sent in parts, because Cloudflare turns away
   any request over 100 MB. Uploads stop when the server is down to its last 5 GB of space.

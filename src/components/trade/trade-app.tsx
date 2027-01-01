@@ -1,4 +1,5 @@
 "use client";
+import { Inbox } from "@/components/inbox";
 
 import { SETUP_ITEMS } from "@/lib/setup";
 import { ChevronRight, CircleUserRound, LockKeyhole, LogOut, MapPin, ReceiptText, Wrench } from "lucide-react";
@@ -121,17 +122,26 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
         }
         banner={
           me.setup && !me.setup.done ? (
-            <button type="button" onClick={() => setAccount("profile")} className="block w-full rounded-xl bg-amber-500 px-3 py-2 text-left text-[12.5px] text-amber-950 shadow-sm" data-testid="setup-banner" data-have={me.setup.have.length}>
+            <button
+              type="button"
+              onClick={() => setAccount("profile")}
+              className="block w-full rounded-xl bg-amber-500 px-3 py-2 text-left text-[12.5px] text-amber-950 shadow-sm"
+              data-testid="setup-banner"
+              data-have={me.setup.have.length}
+            >
               <span className="block font-semibold">
                 Add {me.setup.needed - me.setup.have.length === 1 ? "one more thing" : `${me.setup.needed - me.setup.have.length} things`} to your profile to see jobs
               </span>
-              <span className="mt-0.5 block leading-snug">
-                {SETUP_ITEMS.map((item) => `${me.setup?.have.includes(item.id) ? "✓ " : ""}${item.label}`).join(" · ")}
-              </span>
+              <span className="mt-0.5 block leading-snug">{SETUP_ITEMS.map((item) => `${me.setup?.have.includes(item.id) ? "✓ " : ""}${item.label}`).join(" · ")}</span>
               <span className="mt-1 block font-semibold underline underline-offset-2">Open my profile</span>
             </button>
           ) : me.redo > 0 ? (
-            <button type="button" onClick={() => setAccount("profile")} className="flex h-9 w-full items-center gap-2 rounded-xl bg-red-600 px-3 text-left text-[12.5px] font-medium text-white shadow-sm" data-testid="redo-banner">
+            <button
+              type="button"
+              onClick={() => setAccount("profile")}
+              className="flex h-9 w-full items-center gap-2 rounded-xl bg-red-600 px-3 text-left text-[12.5px] font-medium text-white shadow-sm"
+              data-testid="redo-banner"
+            >
               <span className="min-w-0 truncate">{me.redo === 1 ? "Your profile: 1 thing to redo" : `Your profile: ${me.redo} things to redo`}</span>
               <span className="ml-auto shrink-0 underline underline-offset-2">{signedIn ? "See what" : me.hasAccount ? "Sign in" : "Make an account"}</span>
             </button>
@@ -149,6 +159,7 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
             </span>
             <LogoMark className="sm:hidden" />
             <span className="ml-auto flex min-w-0 items-center gap-2.5">
+              {signedIn && <Inbox role="trade" base={base} />}
               <span className="min-w-0 text-right leading-tight">
                 <span className="block truncate text-[13.5px] font-semibold text-zinc-900" data-testid="trade-name">
                   {me.businessName || me.name}
@@ -175,7 +186,10 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
                 >
                   {initials(me.name)}
                   {me.redo > 0 && (
-                    <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white ring-2 ring-white" data-testid="redo-count">
+                    <span
+                      className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white ring-2 ring-white"
+                      data-testid="redo-count"
+                    >
                       {me.redo}
                     </span>
                   )}
@@ -183,14 +197,36 @@ export function TradeApp({ urlKey, initialFeed, openJobId = null }: { urlKey: st
                 </button>
               </Tooltip>
               <Tooltip label={signedIn ? "Sign out" : "Lock (asks for your PIN next time)"}>
-                <button type="button" aria-label={signedIn ? "Sign out" : "Lock"} data-testid="trade-lock" onClick={() => void lock()} className="grid size-9 shrink-0 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-900/5 hover:text-zinc-900">
+                <button
+                  type="button"
+                  aria-label={signedIn ? "Sign out" : "Lock"}
+                  data-testid="trade-lock"
+                  onClick={() => void lock()}
+                  className="grid size-9 shrink-0 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-900/5 hover:text-zinc-900"
+                >
                   {signedIn ? <LogOut className="size-[18px]" /> : <LockKeyhole className="size-[18px]" />}
                 </button>
               </Tooltip>
             </span>
           </>
         }
-        detail={(job) => (job.role === "tradesman" ? { body: <TradeJobSection job={job} api={base} now={Math.max(clock, feed?.now ?? 0)} refresh={refresh} onOpenAccount={() => setAccount("invoices")} /> } : { body: null })}
+        detail={(job) =>
+          job.role === "tradesman"
+            ? {
+                body: (
+                  <TradeJobSection
+                    draftOwner={me.id}
+                    chat={signedIn}
+                    job={job}
+                    api={base}
+                    now={Math.max(clock, feed?.now ?? 0)}
+                    refresh={refresh}
+                    onOpenAccount={() => setAccount("invoices")}
+                  />
+                ),
+              }
+            : { body: null }
+        }
       />
       <AccountDrawer
         open={account !== null}

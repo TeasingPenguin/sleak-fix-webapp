@@ -165,7 +165,14 @@ export function MapStage({
 
   const tab = tabs.find((t) => t.id === tabId) ?? tabs[0];
   const all = useMemo(() => jobs ?? [], [jobs]);
-  const inTab = useMemo(() => all.filter(tab.filter), [all, tab]);
+  const inTab = useMemo(() => {
+    const list = all.filter(tab.filter);
+    if (tab.id === "work") {
+      const slot = (j: JobDTO) => (j.role === "tradesman" && j.status === "in_progress" && j.start?.agreed ? j.start.on + " " + j.start.time : "z");
+      list.sort((a, b) => slot(a).localeCompare(slot(b)));
+    }
+    return list;
+  }, [all, tab]);
 
   // With the trades box out of sight, nothing may be hidden by them.
   const tradesOn = chips && !tab.everyTrade ? trades.filter : ALL_TRADES;

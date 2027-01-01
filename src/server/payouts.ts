@@ -1,3 +1,5 @@
+import {ukMoment} from "@/lib/visit";
+import {authorised,caseOpen} from "./payments";
 import { formatDay, formatPence } from "@/lib/format";
 import { invoiceTotals } from "@/lib/money";
 import type { PayoutDTO, StripeLinkView } from "@/lib/types";
@@ -102,7 +104,7 @@ export function payoutsByInvoice(db: Db): Map<string, TradePayoutRow> {
 
 /** Refuses anything that would change a job's invoice while a payout of it is going through. Called by `moveJob`. */
 export function assertNotSending(db: Db, jobId: string): void {
-  const sending = db.prepare("SELECT 1 FROM trade_payouts WHERE job_id = ? AND status = 'sending'").get(jobId);
+  const sending = db.prepare("SELECT 1 FROM trade_payouts WHERE job_id = ? AND (status = 'sending' OR (status='failed' AND unclear=1))").get(jobId);
   if (sending) throw conflict("A Stripe payout for this job is going through right now. Try again in a minute.", "payout_sending");
 }
 
@@ -190,6 +192,7 @@ export async function checkStripeLink(db: Db, tradesmanId: string, options: Outs
 /* -------------------------------- the plan -------------------------------- */
 
 export type PlanInput = {
+  review?: string;
   job: Pick<JobRow, "status" | "internal_at" | "is_demo" | "customer_price_pence" | "late_fee_pence"> & { team_job?: number };
   invoice: Pick<InvoiceRow, "status" | "created_at"> | undefined;
   tradesman: Pick<TradesmanRow, "name" | "business_name" | "stripe_account_id" | "stripe_ready_at"> | undefined;
@@ -202,6 +205,7 @@ export type PlanInput = {
 /** Whether a job's invoice would be paid by itself now, and if not, why not, in the admin's words. */
 export function planOf(input: PlanInput): { ready: true; clearedAt: number } | { ready: false; reason: string } {
   const { job, invoice, tradesman, payments, photos, now } = input;
+  if (input.review) return { ready: false, reason: input.review };
   if (job.team_job || job.internal_at != null) return { ready: false, reason: "Internal job: there's nobody to pay." };
   if (job.status !== "completed") return { ready: false, reason: "Not finished yet." };
   if (job.is_demo === 1) return { ready: false, reason: "A demo job is never paid out." };
@@ -215,14 +219,27 @@ export function planOf(input: PlanInput): { ready: true; clearedAt: number } | {
   const paid = payments.filter((p) => p.status === "paid");
   const paidPence = paid.reduce((sum, p) => sum + p.amount_pence, 0);
   const owed = job.customer_price_pence + job.late_fee_pence - paidPence;
+  if (owed < 0) return { ready: false, reason: "Review the customer overpayment first." };
   if (paid.length === 0 || owed > 0) return { ready: false, reason: paidPence === 0 ? "Waiting for the customer to pay." : `Waiting for the customer to pay the rest (${formatPence(owed)}).` };
   const latest = Math.max(...paid.map((p) => p.cleared_at ?? Number.POSITIVE_INFINITY));
   if (!Number.isFinite(latest)) return { ready: false, reason: "The customer has paid. Waiting for Stripe to say when the money clears." };
   if (latest > now) return { ready: false, reason: `The customer has paid. Waiting for the money to clear (${formatDay(latest)}).` };
+  if ("work_submitted_at" in job && !job.work_submitted_at) return { ready: false, reason: "Waiting for the tradesperson to submit the evidence." };
   return { ready: true, clearedAt: latest };
 }
 
+/** Use the same reason in the board and at the point of transfer. */
+export function payoutReview(db:Db,job:JobRow,now:number){
+ if(caseOpen(db,job.id))return "Review the open case first.";
+ if(!authorised(db,job))return "The charge is higher than the approved price.";
+ if(job.start_on&&job.start_time&&job.start_agreed_at&&ukMoment(job.start_on,job.start_time)>now)return "The agreed visit is still in the future.";
+ if(db.prepare("SELECT 1 FROM refunds WHERE job_id=?").get(job.id))return "A refund was recorded. Review the invoice and settle it manually.";
+ if(db.prepare("SELECT 1 FROM trade_payouts WHERE job_id=? AND (status='sent' OR (unclear=1 AND status='failed'))").get(job.id))return "Reconcile the previous transfer first.";
+}
+
 function planFor(db: Db, job: JobRow, invoice: InvoiceRow | undefined, now: number) {
+  const reason = payoutReview(db, job, now);
+  if (reason) return { ready: false as const, reason };
   const tradesman = invoice ? (db.prepare("SELECT * FROM tradesmen WHERE id = ?").get(invoice.tradesman_id) as TradesmanRow | undefined) : undefined;
   const payments = db.prepare("SELECT * FROM customer_payments WHERE job_id = ?").all(job.id) as CustomerPaymentRow[];
   const photos = invoice ? workPhotoCount(db, job.id, invoice.tradesman_id) : { before: 0, after: 0 };
@@ -270,6 +287,10 @@ export function planPayouts(db: Db, now: number): void {
   for (const job of candidates) {
     const invoice = latestInvoice(db, job.id);
     if (!invoice || invoice.id !== job.invoice_ref) continue; // An older invoice of the job's: only the newest counts.
+    if (db.prepare("SELECT 1 FROM payout_holds WHERE job_id=?").get(job.id)) {
+      stopPayout(db, job.id, now);
+      continue;
+    }
     const plan = planFor(db, job, invoice, now);
     if (!plan.ready) continue;
     // Two days after the money cleared, and never less than two days from now: time for the admin to look.
@@ -336,6 +357,7 @@ function sendProblem(db: Db, row: TradePayoutRow, now: number): string | null {
   if (row.without_photos !== 1 && !photosIn(workPhotoCount(db, job.id, invoice.tradesman_id))) return "Their before and after photos aren't in.";
   // One the admin pressed for goes whatever the customer has done; one that scheduled itself checks the customer's money again.
   if (row.by_admin !== 1) {
+    if (row.amount_pence !== invoiceTotal(invoice) || db.prepare("SELECT 1 FROM payout_holds WHERE job_id=?").get(job.id)) return "Review the revised payment.";
     const plan = planFor(db, job, invoice, now);
     if (!plan.ready) return plan.reason;
   }
@@ -498,6 +520,8 @@ export function stopPayout(db: Db, jobId: string, now: number): void {
   if (live?.status === "sending") throw conflict("It's going through right now, so it can't be stopped.", "payout_sending");
   if (live?.status === "sent") throw conflict("It has already been sent.", "already_paid");
   db.transaction(() => {
+    if (live?.unclear) throw conflict("Reconcile the transfer first.", "unclear");
+    db.prepare("INSERT OR IGNORE INTO payout_holds VALUES (?)").run(jobId);
     if (live) setStatus(db, live.id, "stopped", null, now);
     else
       db.prepare(
@@ -520,6 +544,7 @@ export function resumePayout(db: Db, jobId: string, now: number): void {
   const job = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as JobRow;
   const plan = planFor(db, job, invoice, now);
   db.transaction(() => {
+    db.prepare("DELETE FROM payout_holds WHERE job_id=?").run(jobId);
     if (plan.ready && live.due_at > 0) db.prepare("UPDATE trade_payouts SET status = 'scheduled', error = NULL, updated_at = ? WHERE id = ?").run(now, live.id);
     else setStatus(db, live.id, "cancelled", "Resumed: planned again once everything is in.", now);
     logEvent(db, { type: "payout.resumed", actor: "admin", jobId, tradesmanId: invoice.tradesman_id, summary: `You let the automatic Stripe payout for ${invoice.job_ref} go ahead` }, now);
@@ -586,6 +611,7 @@ export async function markReversed(db: Db, jobId: string, options: Outside): Pro
   }
   if (!transfer || transfer.id !== live.transfer_id || !transfer.reversed) throw conflict("Stripe says that transfer hasn't been reversed. Reverse it in your Stripe dashboard first.", "not_reversed");
   db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO payout_holds VALUES (?)").run(jobId);
     setStatus(db, live.id, "reversed", null, now);
     unpayInvoice(db, invoice.id, now);
     logEvent(db, { type: "payout.reversed", actor: "admin", jobId, tradesmanId: live.tradesman_id, summary: `The Stripe payout for ${live.job_ref} was reversed, and ${live.invoice_number} is unpaid again` }, now);
@@ -626,7 +652,18 @@ export function payoutForJob(db: Db, job: JobRow, now: number, env: Env = proces
   const tradesman = db.prepare("SELECT * FROM tradesmen WHERE id = ?").get(invoice.tradesman_id) as TradesmanRow | undefined;
   const payments = db.prepare("SELECT * FROM customer_payments WHERE job_id = ?").all(job.id) as CustomerPaymentRow[];
   const payout = payoutsByInvoice(db).get(invoice.id);
-  return payoutView({ job, invoice, tradesman, payments, photos: workPhotoCount(db, job.id, invoice.tradesman_id), payoutsFrom: payoutsFrom(db), now, payout, env });
+  return payoutView({
+    review: payoutReview(db, job, now),
+    job,
+    invoice,
+    tradesman,
+    payments,
+    photos: workPhotoCount(db, job.id, invoice.tradesman_id),
+    payoutsFrom: payoutsFrom(db),
+    now,
+    payout,
+    env,
+  });
 }
 
 export { payoutsFrom };

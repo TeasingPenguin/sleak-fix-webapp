@@ -24,7 +24,7 @@ it("keeps a team award safe through completion and changes pipeline on reassignm
   expect(() => moveJob(db, job.id, "paid", { now: NOW })).toThrow(/Internal/);
   expect(stepOf({ ...view(), bill: { ...view().bill, duePence: 0 } }, NOW)).toBe("Complete");
   const sub = addTradesman(db, "Max", "Repairs").row;
-  assignWinner(db, job.id, sub, { ...QUOTE, askedVersion: undefined }, NOW + 100);
+  assignWinner(db, job.id, sub, { ...QUOTE, askedVersion: undefined }, NOW + 100, true);
   expect(pipelineOf(view())).toBe("Subcontractors");
   expect(view().invoice?.status).toBe("due");
 });

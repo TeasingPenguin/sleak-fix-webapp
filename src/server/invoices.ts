@@ -99,7 +99,9 @@ export function ensureInvoice(db: Db, job: JobRow, now: number, actor: Actor = "
  */
 export function dropUnpaidInvoice(db: Db, jobId: string): number {
   return db
-    .prepare("DELETE FROM invoices WHERE job_id = ? AND status = 'due' AND id NOT IN (SELECT invoice_id FROM trade_payouts WHERE status = 'sending' AND invoice_id IS NOT NULL)")
+    .prepare(
+      "DELETE FROM invoices WHERE job_id = ? AND status = 'due' AND id NOT IN (SELECT invoice_id FROM trade_payouts WHERE (status = 'sending' OR (status='failed' AND unclear=1)) AND invoice_id IS NOT NULL)",
+    )
     .run(jobId).changes;
 }
 
@@ -111,6 +113,8 @@ export function dropUnpaidInvoice(db: Db, jobId: string): number {
  */
 export function payInvoice(db: Db, id: string, payment: { paidAt: number; ref: string; withoutPhotos?: boolean; payout?: string }, now: number): InvoiceRow {
   const invoice = requireInvoice(db, id);
+  if (!payment.payout && db.prepare("SELECT 1 FROM trade_payouts WHERE invoice_id=? AND unclear=1 AND status!='sent'").get(id))
+    throw conflict("Check the uncertain transfer in Stripe first.", "unclear");
   if (invoice.status === "paid") throw conflict("That invoice has already been marked as paid.", "already_paid");
   // A Stripe payout going through right now is the only thing that may mark it paid until it has finished (payouts.ts).
   const sending = db.prepare("SELECT id FROM trade_payouts WHERE invoice_id = ? AND status = 'sending'").get(id) as { id: string } | undefined;
@@ -178,9 +182,11 @@ export function updateInvoice(db: Db, id: string, patch: InvoicePatch, now: numb
 }
 
 /** Whether a Stripe payout of this invoice is being sent this moment (payouts.ts): nothing may change it until that has finished. */
-const sendingFor = (db: Db, invoiceId: string): boolean => db.prepare("SELECT 1 FROM trade_payouts WHERE invoice_id = ? AND status = 'sending'").get(invoiceId) !== undefined;
+const sendingFor = (db: Db, invoiceId: string): boolean =>
+  db.prepare("SELECT 1 FROM trade_payouts WHERE invoice_id = ? AND (status = 'sending' OR (unclear=1 AND status='failed'))").get(invoiceId) !== undefined;
 
 export function deleteInvoice(db: Db, id: string, now: number): void {
+  if (requireInvoice(db, id).status === "paid") throw conflict("Keep paid invoices as the settlement record.", "already_paid");
   const invoice = requireInvoice(db, id);
   if (sendingFor(db, id)) throw conflict("A Stripe payout of this invoice is going through right now. Try again in a minute.", "payout_sending");
   db.transaction(() => {

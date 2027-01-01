@@ -1,3 +1,4 @@
+import { ukMoment } from "@/lib/visit";
 import { BRAND } from "@/lib/brand";
 import { categoryOf } from "@/lib/categories";
 import { formatPence } from "@/lib/format";
@@ -9,7 +10,7 @@ import type { CustomerPaymentRow, Db, JobRow } from "./db";
 import { badRequest, conflict, notFound } from "./errors";
 import { logEvent, type Actor } from "./events";
 import { newPaymentId } from "./ids";
-import { customerAgreement } from "./agreements";
+import { customerAgreement, noWorkBefore } from "./agreements";
 import { getJob, requireJob } from "./jobs";
 import { baseRates, payTerms } from "./settings";
 import { CARD_MAX_PENCE, CARD_MIN_PENCE, cardsConnected, createCheckout, expireCheckout, readCheckout, StripeFailed, KLARNA_MAX_PENCE, KLARNA_MIN_PENCE, type Checkout, type Fetcher } from "./stripe";
@@ -107,11 +108,19 @@ export function canPayEarly(db: Db, job: JobRow): boolean {
   // Once it's finished, the admin's ask (or stop) decides, as before.
   if (job.status !== "awarded" && job.status !== "in_progress") return false;
   if (job.customer_price_pence == null || job.accepted_at == null || job.legacy_terms === 1 || job.is_demo === 1) return false;
-  return customerAgreement(db, job) !== undefined;
+  const agreed = customerAgreement(db, job);
+  return !!agreed && authorised(db, job) && !caseOpen(db, job.id);
 }
 
-/** Whether there is anything a customer can pay towards: they've been asked, or they can pay early. */
-export const payable = (db: Db, job: JobRow): boolean => billed(job) || canPayEarly(db, job);
+/** A private change to the charge cannot silently extend an agreement. */
+export function authorised(db:Db,job:JobRow){
+ const agreement=customerAgreement(db,job);
+ if(!agreement||job.customer_price_pence==null)return true;
+ const approved=db.prepare("SELECT COALESCE(sum(amount),0) n FROM extras WHERE job_id=? AND quote_id=? AND decision='accept' AND created>=?").get(job.id,job.awarded_quote_id,job.accepted_at) as {n:number};
+ return job.customer_price_pence<=(agreement.amount_pence??0)+approved.n;
+}
+export const caseOpen=(db:Db,id:string)=>!!db.prepare("SELECT 1 FROM cancel_requests WHERE job_id=? AND outcome IS NULL UNION ALL SELECT 1 FROM job_issues WHERE job_id=? AND resolved IS NULL").get(id,id);
+export const payable = (db: Db, job: JobRow): boolean => !caseOpen(db,job.id) && authorised(db,job) && (billed(job) || canPayEarly(db, job));
 
 /** Whether a card payment can be started for a job at all. Demo jobs can't: the site they sit on takes real money. */
 function cardFor(job: Pick<JobRow, "is_demo">, env: Env): boolean {
@@ -218,6 +227,7 @@ const who = (job: JobRow) => `${job.ref} ${job.title}`;
 export function askForPayment(db: Db, jobId: string, now: number, actor: Actor = "admin"): JobRow {
   const job = requireJob(db, jobId);
   if (job.status !== "completed") throw conflict("Payment is asked for once the work is finished. Mark the job as completed first.", "not_finished");
+  if (!authorised(db, job) || caseOpen(db, jobId) || noWorkBefore(job, ukDay(now))) throw conflict("Check the customer agreement, start date and open cases before billing.");
   if (job.customer_price_pence == null) throw conflict("Say what you're charging for this job first.", "no_price");
   if (job.payment_asked_at != null) return job;
   const dueOn = addDays(ukDay(now), payTerms(db, now).paymentDays);
@@ -234,6 +244,8 @@ export function askForPayment(db: Db, jobId: string, now: number, actor: Actor =
  * terms. Anything else is the admin's to ask for.
  */
 export function askWhenFinished(db: Db, job: JobRow, now: number): void {
+  if (job.start_on && job.start_time && job.start_agreed_at && ukMoment(job.start_on, job.start_time) > now) return;
+  if (!authorised(db, job) || caseOpen(db, job.id) || noWorkBefore(job, ukDay(now))) return;
   if (job.status !== "completed" || job.payment_asked_at != null || job.customer_price_pence == null) return;
   if (!job.awarded_quote_id || job.show_prices !== 1 || job.legacy_terms === 1 || job.is_demo === 1) return;
   if (sumsOf(job, paymentsForJob(db, job.id)).duePence === 0) return;
@@ -271,6 +283,13 @@ export function recordPayment(db: Db, jobId: string, input: { amountPence: numbe
   const job = requireJob(db, jobId);
   if (!Number.isInteger(input.amountPence) || input.amountPence < 1 || input.amountPence > LIMITS.chargeMaxPence) throw badRequest("Enter how much they paid.", { amountPence: "Enter how much they paid" });
   if (input.paidAt > now + 36 * 3_600_000) throw badRequest("That date is in the future.", { paidOn: "That date is in the future" });
+  if (
+    input.ref.trim() &&
+    db
+      .prepare("SELECT 1 FROM customer_payments WHERE job_id=? AND status='paid' AND method='manual' AND amount_pence=? AND paid_at=? AND payment_ref=?")
+      .get(jobId, input.amountPence, input.paidAt, input.ref.slice(0, 80))
+  )
+    throw conflict("This receipt is already recorded. Use a distinct bank reference for a separate payment.", "duplicate_receipt");
   const id = newPaymentId();
   db.transaction(() => {
     db.prepare(
@@ -293,6 +312,10 @@ export function undoPayment(db: Db, paymentId: string, now: number): void {
   if (!payment) throw notFound("That payment no longer exists.");
   if (payment.method !== "manual") throw conflict("A card payment can't be undone here. Refund it in Stripe, then change what you're charging.", "card_payment");
   if (payment.status !== "paid") return;
+  const balance = db.prepare(`SELECT coalesce(sum(amount_pence),0) AS remaining,
+    (SELECT coalesce(sum(amount),0) FROM refunds WHERE job_id=?) AS refunded
+    FROM customer_payments WHERE job_id=? AND status='paid' AND id!=?`).get(payment.job_id,payment.job_id,paymentId) as {remaining:number;refunded:number};
+  if (balance.remaining < balance.refunded) throw conflict("This receipt covers a recorded refund. Reconcile the refund first.");
   db.transaction(() => {
     db.prepare("UPDATE customer_payments SET status = 'cancelled', updated_at = ? WHERE id = ?").run(now, paymentId);
     logEvent(db, { type: "payment.undone", actor: "admin", jobId: payment.job_id, summary: `A recorded payment of ${formatPence(payment.amount_pence)} on ${payment.job_ref} was taken off` }, now);
@@ -439,7 +462,15 @@ export async function startCardPayment(db: Db, jobId: string, options: Outside &
       env,
       fetcher,
     );
-    db.prepare("UPDATE customer_payments SET session_id = ?, session_url = ?, session_expires_at = ?, updated_at = ? WHERE id = ? AND status = 'open'").run(checkout.id, checkout.url, checkout.expiresAt, now, id);
+    // A bank receipt may have landed while the external checkout was being created.
+    const linked = db
+      .prepare("UPDATE customer_payments SET session_id = ?, session_url = ?, session_expires_at = ?, updated_at = ? WHERE id = ? AND status = 'open'")
+      .run(checkout.id, checkout.url, checkout.expiresAt, now, id);
+    const current = requireJob(db, jobId);
+    if (!linked.changes || !payable(db, current) || sumsOf(current, paymentsForJob(db, jobId)).duePence !== due) {
+      await expireCheckout(checkout.id, env, fetcher);
+      throw conflict("The balance changed. Refresh your job before paying.", "changed");
+    }
     return { url: checkout.url as string, paymentId: id };
   } catch (error) {
     close(db, id, "cancelled", now);
@@ -468,7 +499,7 @@ export function syncPaymentsNowAndThen(db: Db, now: number, env: Env = process.e
       const job = payment.job_id ? getJob(db, payment.job_id) : undefined;
       // A payment page for something nobody is being asked to pay any more (the job was reopened, moved back or
       // deleted) is closed, however it came to be left open. If it was paid first, that is written down instead.
-      if (!job || !payable(db, job)) await closePayment(db, payment, { now, env, fetcher });
+      if (!job || !payable(db, job) || sumsOf(job, paymentsForJob(db, job.id)).duePence !== payment.amount_pence) await closePayment(db, payment, { now, env, fetcher });
       else await syncPayment(db, payment.id, { now, env, fetcher });
     }
   })().catch((error) => console.error("[payments] sync failed", error));

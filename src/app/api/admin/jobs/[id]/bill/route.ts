@@ -29,5 +29,6 @@ export const POST = handle(async (request, { params }: Ctx) => {
   else if (input.action === "undo") undoPayment(db(), input.paymentId, now);
   else if (input.action === "late_fee") setLateFee(db(), id, input.amountPence, input.note, now);
   else db().prepare("UPDATE jobs SET paying_as = ?, updated_at = ? WHERE id = ?").run(input.payingAs, now, id);
+  if (input.action !== "stop" && input.action !== "paying_as") await closeOpenCard(db(), id, { now });
   return json({ ok: true });
 });
