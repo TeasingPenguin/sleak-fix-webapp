@@ -236,6 +236,7 @@ export function askForPayment(db: Db, jobId: string, now: number, actor: Actor =
 export function askWhenFinished(db: Db, job: JobRow, now: number): void {
   if (job.status !== "completed" || job.payment_asked_at != null || job.customer_price_pence == null) return;
   if (!job.awarded_quote_id || job.show_prices !== 1 || job.legacy_terms === 1 || job.is_demo === 1) return;
+  if (sumsOf(job, paymentsForJob(db, job.id)).duePence === 0) return;
   askForPayment(db, job.id, now, "system");
 }
 

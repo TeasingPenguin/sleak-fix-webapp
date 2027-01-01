@@ -113,6 +113,9 @@ export type TradesmanPatch = Partial<{
   notes: string;
   active: boolean;
   /** `null` goes back to the usual margin. */
+  teamMember: boolean;
+  /** Only an explicit list may bring existing, unfinished awards into the team. */
+  teamJobIds: string[];
   marginPercent: number | null;
   /** `undefined` leaves the base alone; `null` clears it. */
   base: TradesmanBase;
@@ -134,6 +137,23 @@ export function setTrades(db: Db, tradesman: Pick<TradesmanRow, "id">, picked: C
 }
 
 export function updateTradesman(db: Db, id: string, patch: TradesmanPatch, now: number): TradesmanRow {
+  if (patch.teamJobIds?.length) {
+    const { teamJobIds, ...profile } = patch;
+    if (profile.teamMember !== true) throw conflict("Choose Internal team member first.");
+    return db.transaction(() => {
+      const member = updateTradesman(db, id, profile, now);
+      const include = db.prepare(`UPDATE jobs SET team_job = 1, updated_at = ?
+        WHERE id = ? AND status IN ('awarded','in_progress') AND internal_at IS NULL
+        AND awarded_quote_id IN (SELECT id FROM quotes WHERE tradesman_id = ? AND status = 'accepted')
+        AND NOT EXISTS (SELECT 1 FROM invoices WHERE job_id = jobs.id)
+        AND NOT EXISTS (SELECT 1 FROM trade_payouts WHERE job_id = jobs.id AND status IN ('sending','scheduled','sent'))`);
+      for (const jobId of new Set(teamJobIds)) {
+        if (!include.run(now, jobId, id).changes) throw conflict("Check the selected jobs. Only unfinished work assigned to this person without an invoice or active payout can move.");
+        logEvent(db, { type: "job.team", jobId, tradesmanId: id, actor: "admin", summary: "Moved into the internal team pipeline", }, now);
+      }
+      return member;
+    })();
+  }
   const row = getTradesman(db, id);
   if (!row) throw notFound("That tradesman no longer exists.");
 
@@ -152,7 +172,7 @@ export function updateTradesman(db: Db, id: string, patch: TradesmanPatch, now: 
     base_town: patch.base === undefined ? row.base_town : (patch.base?.town ?? ""),
   };
   db.prepare(
-    `UPDATE tradesmen SET name = ?, business_name = ?, phone = ?, email = ?, trades = ?, notes = ?, active = ?,
+    `UPDATE tradesmen SET name = ?, business_name = ?, phone = ?, email = ?, trades = ?, notes = ?, active = ?, team_member = ?,
        base_postcode = ?, base_lat = ?, base_lng = ?, base_label = ?, base_town = ?, updated_at = ? WHERE id = ?`,
   ).run(
     next.name,
@@ -162,6 +182,7 @@ export function updateTradesman(db: Db, id: string, patch: TradesmanPatch, now: 
     next.trades,
     next.notes,
     next.active,
+    Number(patch.teamMember ?? row.team_member),
     next.base_postcode,
     next.base_lat,
     next.base_lng,
@@ -170,6 +191,9 @@ export function updateTradesman(db: Db, id: string, patch: TradesmanPatch, now: 
     now,
     id,
   );
+  if (patch.teamMember !== undefined && patch.teamMember !== Boolean(row.team_member)) {
+    logEvent(db, { type: "settings.team", actor: "admin", tradesmanId: id, summary: `${row.business_name || row.name} will take new jobs as ${patch.teamMember ? "internal team" : "a subcontractor"}` }, now);
+  }
   if (patch.marginPercent !== undefined && patch.marginPercent !== row.margin_percent) {
     db.prepare("UPDATE tradesmen SET margin_percent = ? WHERE id = ?").run(patch.marginPercent, id);
     logEvent(db, { type: "settings.margin", actor: "admin", tradesmanId: id, summary: patch.marginPercent === null ? `${row.business_name || row.name} went back to the usual margin` : `${row.business_name || row.name} given a margin of their own: ${patch.marginPercent}%` }, now);
@@ -489,6 +513,7 @@ export function toTradesmanDTO(row: TradesmanRow, secret: string, extras: Extras
   return {
     id: row.id,
     urlKey: row.url_key,
+    teamMember: Boolean(row.team_member),
     marginPercent: row.margin_percent,
     bioVerified: row.bio_verified_at !== null,
     name: row.name,

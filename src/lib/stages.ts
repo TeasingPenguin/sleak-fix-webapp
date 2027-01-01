@@ -134,6 +134,7 @@ export type MoveCheck =
   | { kind: "blocked"; reason: string };
 
 export type Movable = Stageable & {
+  teamJob?: boolean;
   /** Whether a price has been accepted on this job. */
   hasWinner: boolean;
   /** How many prices could still be accepted. */
@@ -164,6 +165,7 @@ export function checkMove(job: Movable, to: StageId): MoveCheck {
     return stageOf(restored) === to ? { kind: "ok" } : checkMove(restored, to);
   }
 
+  if (job.teamJob && to === "paid") return { kind: "blocked", reason: "Internal team jobs have no subcontractor to pay." };
   const from = stageOf(job);
   if (from === to) return { kind: "same" };
   if (to === "archived") return { kind: "ok" };

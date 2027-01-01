@@ -24,7 +24,7 @@ const statusOf = (job: JobRow): JobStatus => ((JOB_STATUS_IDS as readonly string
 
 function movable(db: Db, job: JobRow, invoice: InvoiceRow | undefined): Movable {
   const live = db.prepare("SELECT COUNT(*) AS n FROM quotes WHERE job_id = ? AND status = 'submitted'").get(job.id) as { n: number };
-  return { status: statusOf(job), invoice: invoice ?? null, internal: job.internal_at != null, hasWinner: Boolean(job.awarded_quote_id), livePrices: live.n, archivedFrom: job.archived_from };
+  return { status: statusOf(job), invoice: invoice ?? null, internal: job.internal_at != null, teamJob: Boolean(job.team_job), hasWinner: Boolean(job.awarded_quote_id), livePrices: live.n, archivedFrom: job.archived_from };
 }
 
 /** The stage a job is in right now. */
@@ -89,6 +89,8 @@ export function moveJob(db: Db, jobId: string, to: StageId, options: { now: numb
       job = awardQuote(db, job.id, options.quoteId, now, { by: "admin", pricePence: options.customerPricePence });
     }
 
+    if (job.team_job && to === "paid") throw conflict("Internal team jobs have no subcontractor to pay.", "internal_job");
+    if (job.team_job && job.internal_at != null && to === "completed") return job;
     // Leaving Internal for another stage takes the mark off first, so a finished job gets its invoice again.
     if (to !== "internal" && to !== "archived" && job.internal_at != null) {
       db.prepare("UPDATE jobs SET internal_at = NULL, updated_at = ? WHERE id = ?").run(now, job.id);
@@ -181,8 +183,8 @@ export function assignWinner(db: Db, jobId: string, tradesman: TradesmanRow, inp
     awardQuote(db, jobId, quote.id, now, { by: "admin", pricePence: charge ?? undefined });
     // Back where it was, with when it got there unchanged, and still asking for what it was asking for.
     db.prepare(
-      "UPDATE jobs SET status = ?, status_changed_at = ?, payment_asked_at = ?, payment_due_on = ?, late_fee_pence = ?, late_fee_note = ?, updated_at = ? WHERE id = ?",
-    ).run(stage, job.status_changed_at, job.payment_asked_at, job.payment_due_on, job.late_fee_pence, job.late_fee_note, now, jobId);
+      "UPDATE jobs SET internal_at = CASE WHEN team_job = 1 AND ? = 'completed' THEN ? ELSE ? END, status = ?, status_changed_at = ?, payment_asked_at = ?, payment_due_on = ?, late_fee_pence = ?, late_fee_note = ?, updated_at = ? WHERE id = ?",
+    ).run(stage, now, job.team_job ? null : job.internal_at, stage, job.status_changed_at, job.payment_asked_at, job.payment_due_on, job.late_fee_pence, job.late_fee_note, now, jobId);
     if (stage === "completed") ensureInvoice(db, requireJob(db, jobId), now, "admin");
     if (was && was.id !== tradesman.id) {
       logEvent(db, { type: "job.reassigned", actor: "admin", jobId, tradesmanId: tradesman.id, summary: `${job.ref} ${job.title} moved from ${tradeName(was)} to ${tradeName(tradesman)}` }, now);

@@ -258,8 +258,8 @@ export function awardQuote(db: Db, jobId: string, quoteId: string, now: number, 
     db.prepare("UPDATE quotes SET status = 'accepted', customer_price_pence = ?, updated_at = ? WHERE id = ?").run(agreed, now, quoteId);
     db.prepare(
       // A price accepted from now on is one there are terms to agree to, whatever the job's history.
-      "UPDATE jobs SET status = 'awarded', awarded_quote_id = ?, customer_price_pence = ?, accepted_by = ?, accepted_at = ?, legacy_terms = 0, early_start = NULL, status_changed_at = ?, updated_at = ? WHERE id = ?",
-    ).run(quoteId, agreed, actor, now, now, now, jobId);
+      "UPDATE jobs SET status = 'awarded', team_job = ?, internal_at = NULL, awarded_quote_id = ?, customer_price_pence = ?, accepted_by = ?, accepted_at = ?, legacy_terms = 0, early_start = NULL, status_changed_at = ?, updated_at = ? WHERE id = ?",
+    ).run(tradesman.team_member, quoteId, agreed, actor, now, now, now, jobId);
     const who = job.customer_name.trim().split(/\s+/)[0] || "The customer";
     const waiting = `It's with ${tradeName(tradesman)} at ${formatPence(quote.amount_pence)} to confirm`;
     logEvent(
@@ -315,7 +315,7 @@ export function repairAwards(db: Db, now: number): number {
       db.prepare("UPDATE quotes SET status = 'submitted', updated_at = ? WHERE job_id = ? AND status = 'declined'").run(now, job.id);
       db.prepare(`UPDATE jobs SET status = 'open', ${FORGET_WINNER}, status_changed_at = ?, updated_at = ? WHERE id = ?`).run(now, now, job.id);
     } else {
-      db.prepare("UPDATE jobs SET awarded_quote_id = NULL, updated_at = ? WHERE id = ?").run(now, job.id);
+      db.prepare("UPDATE jobs SET awarded_quote_id = NULL, team_job = 0, updated_at = ? WHERE id = ?").run(now, job.id);
     }
   }
   return orphaned.length;

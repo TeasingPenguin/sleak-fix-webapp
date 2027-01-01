@@ -3,6 +3,13 @@
 What has changed in Sleak Fix, newest first. The handbook (`docs/handbook.md`) explains
 each feature in full; `AGENTS.md` holds the rules the code keeps.
 
+## 2027-01-01
+
+- Added Incoming, Internal and Subcontractors alongside All Jobs, with search,
+  stage totals and a financial summary. New awards follow the admin's team setting.
+  Team work cannot create a subcontractor invoice or payout. A fully prepaid job
+  finishes without another payment request. Migration 24 preserves existing debts.
+
 ## 2026-12-11
 
 ### New

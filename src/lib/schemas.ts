@@ -308,7 +308,7 @@ export const tradesSchema = tradesmanSchema.pick({ trades: true });
 
 export const tradesmanPatchSchema = tradesmanSchema
   .omit({ slug: true })
-  .extend({ active: z.boolean(), marginPercent: z.number("Enter the margin as a number").min(0, "A margin can't be less than nothing").max(MAX_MARGIN_PERCENT, "That margin looks too high").nullable() })
+  .extend({ active: z.boolean(), teamMember: z.boolean(), teamJobIds: z.array(z.string().min(1).max(100)).max(100), marginPercent: z.number("Enter the margin as a number").min(0, "A margin can't be less than nothing").max(MAX_MARGIN_PERCENT, "That margin looks too high").nullable() })
   .partial();
 
 /** A tradesman's biometric ID check: start one, or ask what became of it. */

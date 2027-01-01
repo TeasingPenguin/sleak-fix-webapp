@@ -273,7 +273,7 @@ function MoneySection({ job, pending, run, refresh, onMove, onOpenTradesmen }: {
         </Button>
       ) : (
         <p className="mt-2.5 text-[12.5px] leading-relaxed text-zinc-500">
-          {winner ? "Their invoice is raised for the agreed price when the job is marked complete." : "These fill in when a price is accepted, by the customer or by you. Nobody else sees your margin."}
+          {job.teamJob || job.internal ? "Internal work. No subcontractor invoice or payout." : winner ? "Their invoice is raised for the agreed price when the job is marked complete." : "These fill in when a price is accepted, by the customer or by you. Nobody else sees your margin."}
         </p>
       )}
     </Section>
@@ -657,7 +657,7 @@ export function AdminJobSection({
               Internal job
             </Button>
           )}
-          {job.internal && job.status === "completed" && (
+          {job.internal && !job.teamJob && job.status === "completed" && (
             <Button variant="secondary" size="sm" className="h-9" onClick={() => onMove(job, "completed")} data-testid="unmark-internal">
               <Undo2 className="size-3.5" />
               Not internal

@@ -14,6 +14,16 @@ accounts it is connected to. It is never in the repository.
 
 ## Rules that keep the app honest
 
+- **Board pipelines** (migration 24). Only an admin sets tradesmen.team_member.
+  awardQuote snapshots it in jobs.team_job. Never infer it from a name or margin,
+  or change old debts when a profile changes. An explicit teamJobIds list on the admin
+  profile update can include unfinished awards with no invoice or active payout, all
+  in one transaction. FORGET_WINNER clears the snapshot.
+  Team jobs cannot raise invoices or pay out, including through a direct move to Paid.
+  Keep the manual Internal override for older work. The focused tabs in job-pipelines.ts
+  derive completion from the customer balance and, for subcontractors, the paid invoice.
+  Only the admin sees these classifications.
+
 - **Who sees what is decided in `src/server/views.ts` and nowhere else.** Routes must
   never return database rows. To expose a new field, add it to the right DTO in
   `src/lib/types.ts` and build it in `views.ts`, per role. Tradesmen must not receive

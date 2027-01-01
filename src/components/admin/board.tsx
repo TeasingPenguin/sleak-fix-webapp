@@ -25,6 +25,7 @@ import { JobPhoto } from "@/components/job/job-photo";
 import { useEscape, useIsDesktop } from "@/lib/client/hooks";
 import { cn } from "@/lib/cn";
 import { formatDay, formatPence, plural, timeAgo } from "@/lib/format";
+import { boardMoney, pipelineOf, pipelines, stepOf, type Pipeline } from "@/lib/job-pipelines";
 import { marginPence } from "@/lib/money";
 import { StageDot } from "@/components/job/stage-dot";
 import { BOARD_STAGE_IDS, checkMove, STAGES, type MoveCheck, type StageId } from "@/lib/stages";
@@ -61,7 +62,7 @@ function moneyLine(job: AdminJob, stage: StageId): { text: string; tone: string 
   const winner = winnerOf(job);
   const cost = costOf(job);
   // Done by the business: there is no tradesman to pay, whoever is down on it.
-  if (stage === "internal") return { text: "Internal · nobody to pay", tone: "text-violet-700" };
+  if (job.teamJob || stage === "internal") return { text: "Internal · nobody to pay", tone: "text-violet-700" };
   if (winner && cost !== null) {
     if (stage === "paid") return { text: `Paid ${formatPence(cost)}${job.invoice?.paidAt ? ` · ${formatDay(job.invoice.paidAt)}` : ""}`, tone: "text-teal-700" };
     if (stage === "completed") return { text: `${formatPence(cost)} to pay`, tone: "text-sky-700" };
@@ -330,7 +331,7 @@ function Column({
   // What the column's jobs come to (Jordan, 11 December 2026): what the tradesman is paid where somebody is on the job,
   // otherwise what the customer is charged, so a job done by the business or with nobody down on it still counts.
   // Always shown, £0 included, on every column from Awarded on; before that there's nothing agreed to add up.
-  const total = jobs.reduce((sum, job) => sum + (winnerOf(job) ? (costOf(job) ?? 0) : (job.customerPricePence ?? 0)), 0);
+  const total = jobs.reduce((sum, job) => sum + (winnerOf(job) && !job.teamJob && !job.internal ? (costOf(job) ?? 0) : (job.customerPricePence ?? 0)), 0);
   const tallied = TALLIED.includes(stage);
 
   return (
@@ -481,6 +482,7 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
   }, []);
 
   const all = useMemo(() => jobs ?? [], [jobs]);
+  const [tab, setTab] = useState<"All Jobs" | Pipeline>("All Jobs");
   const archivedCount = all.filter((job) => stageFor(job) === "archived").length;
 
   const columns = useMemo(() => {
@@ -501,6 +503,8 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
     return out;
   }, [all, query, stageFor, moving]);
 
+  const visible = [...columns.values()].flat().filter(job => job.status !== "archived" && (tab === "All Jobs" || pipelineOf(job) === tab));
+  const money = boardMoney(visible);
   const stages: StageId[] = showArchive ? [...BOARD_STAGE_IDS, "archived"] : [...BOARD_STAGE_IDS];
   const held = all.find((job) => job.id === (dragId ?? carryId)) ?? null;
 
@@ -540,9 +544,9 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-2.5 pt-1 lg:px-4">
         <h2 className="text-[17px] font-semibold tracking-tight text-zinc-900">
           Board
-          {jobs && <span className="ml-1.5 font-normal text-zinc-400">{all.length - archivedCount}</span>}
+          {jobs && <span className="ml-1.5 font-normal text-zinc-400">{visible.length}</span>}
         </h2>
-        <p className="hidden text-[12.5px] text-zinc-500 xl:block">Drag a card to move a job on, or press its hand to pick it up.</p>
+        {tab === "All Jobs" && <p className="hidden text-[12.5px] text-zinc-500 xl:block">Drag a card to move a job on, or press its hand to pick it up.</p>}
         <span className="ml-auto flex items-center gap-2">
           <label className="relative block">
             <span className="sr-only">Search the board</span>
@@ -560,7 +564,7 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
             type="button"
             aria-pressed={showArchive}
             data-testid="toggle-archive"
-            onClick={() => setShowArchive((v) => !v)}
+            onClick={() => { setTab("All Jobs"); setShowArchive(v => !v); }}
             className={cn(
               "inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-medium shadow-sm ring-1 ring-inset transition-colors",
               showArchive ? "bg-zinc-900 text-white ring-zinc-900" : "bg-white text-zinc-700 ring-zinc-900/[0.07] hover:bg-zinc-50",
@@ -573,7 +577,50 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
         </span>
       </div>
 
-      <DndContext
+      <div className="shrink-0 px-3 pb-2 lg:px-4">
+        <nav aria-label="Job pipelines" className="flex flex-wrap gap-1">
+          {(["All Jobs", "Incoming", "Internal", "Subcontractors"] as const).map(name =>
+            <button key={name} type="button" aria-pressed={tab === name}
+              className={cn("rounded-lg px-2 py-1.5 text-xs font-semibold sm:px-3", tab === name ? "bg-zinc-900 text-white" : "bg-white text-zinc-600 hover:bg-zinc-100")}
+              onClick={() => { setTab(name); setShowArchive(false); setCarryId(null); }}>
+              {name}
+            </button>)}
+        </nav>
+        <div className="scroll-slim mt-2 flex gap-5 overflow-x-auto rounded-xl bg-white px-3 py-2 text-xs text-zinc-500" aria-label="Financial summary">
+          {([["Customer balance", money.outstanding], ["Received", money.received], ["Subcontractors owed", money.owed], ["Stripe scheduled", money.scheduled], ["Estimated gross profit", money.gross]] as const).map(([label, value]) =>
+            <span key={label} className="shrink-0 whitespace-nowrap">{label} <strong className="tabular-nums text-zinc-900">{formatPence(value)}</strong></span>)}
+          <span className="shrink-0">Real jobs only · Profit excludes wages, materials and overheads</span>
+        </div>
+      </div>
+      {tab !== "All Jobs" ? (
+        <div key={tab} className="scroll-slim flex min-h-0 flex-1 gap-3 overflow-x-auto px-3 pb-3 lg:px-4">
+          {pipelines[tab].map(step => {
+            const list = visible.filter(job => stepOf(job, now) === step);
+            const total = list.reduce((sum, job) => sum + (step === "Awaiting subcontractor payment" ? job.invoice?.totalPence ?? 0 : step.startsWith("Awaiting") ? job.bill.duePence : job.customerPricePence ?? 0), 0);
+            return (
+              <section key={step} data-step={step} className="flex w-[min(82vw,19rem)] shrink-0 flex-col rounded-2xl bg-zinc-100 p-2">
+                <h3 className="flex items-baseline gap-2 px-1 py-2 text-sm font-semibold">{step} <span className="text-xs text-zinc-500">{list.length}</span>
+                  <span className="ml-auto text-xs font-medium tabular-nums text-zinc-500">{formatPence(total)}</span>
+                </h3>
+                <div className="scroll-slim min-h-0 space-y-2 overflow-y-auto p-1">
+                  {list.map(job => (
+                    <button type="button" key={job.id} onClick={() => onOpen(job.id)} className="block w-full rounded-xl bg-white p-3 text-left shadow-sm hover:ring-2 hover:ring-brand-400">
+                      <CardBody job={job} stage={stageFor(job)} now={now} />
+                      <span className="mt-2 block border-t border-zinc-100 pt-2 text-xs font-semibold text-brand-700">
+                        {job.status === "completed" && job.bill.pricePence == null ? "Set customer charge" :
+                          job.status === "completed" && job.bill.duePence > 0 ? (job.bill.asked ? "Review customer balance" : "Request payment") :
+                          job.invoice?.status === "due" && (!job.invoice.photos.before || !job.invoice.photos.after) ? "Review work photos" :
+                          job.invoice?.status === "due" ? "Review payout" : "Open job"} →
+                      </span>
+                    </button>
+                  ))}
+                  {!list.length && <p className="p-3 text-center text-xs text-zinc-500">No jobs here</p>}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ) : <DndContext
         sensors={sensors}
         collisionDetection={collision}
         // The board only scrolls along with a drag when the card is right at its edge. The default
@@ -634,7 +681,7 @@ export function Board({ jobs, now, stageFor, moving, onMove, onOpen }: BoardProp
             {carryId && held && !dragId && <CarryDock key="dock" job={held} current={stageFor(held)} onPick={putDown} onCancel={() => setCarryId(null)} />}
           </AnimatePresence>
         </div>
-      </DndContext>
+      </DndContext>}
     </div>
   );
 }

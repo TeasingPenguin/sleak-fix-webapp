@@ -306,15 +306,16 @@ function MarginForm({ marginPercent, onClose, onSaved }: { marginPercent: number
 }
 
 /** A margin of one tradesman's own: none for the business's own work, or anything else. Blank goes back to the usual one. */
-export function TradeMarginDialog({ open, tradesman, usual, onClose, onSaved }: { open: boolean; tradesman: { id: string; name: string; marginPercent: number | null }; usual: number; onClose: () => void; onSaved: () => unknown }) {
+export function TradeMarginDialog({ open, tradesman, usual, onClose, onSaved }: { open: boolean; tradesman: { id: string; name: string; teamMember: boolean; marginPercent: number | null }; usual: number; onClose: () => void; onSaved: () => unknown }) {
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()} title="Their margin" className="sm:max-w-sm" sticky>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()} title="Team and margin" className="sm:max-w-sm" sticky>
       {open && <TradeMarginForm tradesman={tradesman} usual={usual} onClose={onClose} onSaved={onSaved} />}
     </Dialog>
   );
 }
 
-function TradeMarginForm({ tradesman, usual, onClose, onSaved }: { tradesman: { id: string; name: string; marginPercent: number | null }; usual: number; onClose: () => void; onSaved: () => unknown }) {
+function TradeMarginForm({ tradesman, usual, onClose, onSaved }: { tradesman: { id: string; name: string; teamMember: boolean; marginPercent: number | null }; usual: number; onClose: () => void; onSaved: () => unknown }) {
+  const [team, setTeam] = useState(tradesman.teamMember);
   const [text, setText] = useState(tradesman.marginPercent == null ? "" : String(tradesman.marginPercent));
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -331,9 +332,9 @@ function TradeMarginForm({ tradesman, usual, onClose, onSaved }: { tradesman: { 
     setError(undefined);
     setBusy(true);
     try {
-      await api(`/api/admin/tradesmen/${tradesman.id}`, { method: "PATCH", body: { marginPercent: blank ? null : typed } });
+      await api(`/api/admin/tradesmen/${tradesman.id}`, { method: "PATCH", body: { marginPercent: blank ? null : typed, ...(team !== tradesman.teamMember && { teamMember: team }) } });
       await onSaved();
-      toast.success(blank ? `${tradesman.name} is on the usual margin` : `${tradesman.name}'s margin set to ${formatPercent(typed ?? 0)}`);
+      toast.success(team !== tradesman.teamMember ? (team ? "New awards go to Internal" : "New awards go to Subcontractors") : blank ? `${tradesman.name} is on the usual margin` : `${tradesman.name}'s margin set to ${formatPercent(typed ?? 0)}`);
       onClose();
     } catch (failure) {
       toast.error(errorMessage(failure));
@@ -345,8 +346,13 @@ function TradeMarginForm({ tradesman, usual, onClose, onSaved }: { tradesman: { 
   const shown = blank ? usual : typed;
   return (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col" data-testid="trade-margin-dialog">
-      <DialogHeader title="Their margin" subtitle={`What goes on top of ${tradesman.name}'s prices`} />
+      <DialogHeader title="Team and margin" subtitle={`What goes on top of ${tradesman.name}'s prices`} />
       <div className="scroll-slim min-h-0 flex-1 space-y-3.5 overflow-y-auto p-5">
+        <label className="block rounded-xl bg-zinc-50 p-3 text-sm font-medium">
+          <input type="checkbox" className="mr-2" checked={team} onChange={e => setTeam(e.target.checked)} />
+          Internal team member
+          <span className="mt-1 block text-xs font-normal text-zinc-600">New awards go to Internal with no invoice or Stripe payout. Existing awards keep their pipeline.</span>
+        </label>
         <TextField
           label="Margin"
           name="tradeMargin"

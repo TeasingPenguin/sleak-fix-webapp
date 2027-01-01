@@ -123,6 +123,35 @@ The switch beside the Admin pill shows the same jobs three ways.
 
 Pressing a card or a row opens the job, the same window the map opens.
 
+#### Which pipeline is it in?
+
+**All Jobs** keeps the drag-and-drop board and archive. The other three tabs group the
+same jobs by what needs doing. Search works across each tab. Open the card to act on it.
+The payment columns follow the actual payments, so moving a card cannot settle a balance.
+
+- **Incoming** shows new enquiries (paused), open jobs and those with prices to review.
+  Work started or finished without anyone assigned appears under **Needs assignment**.
+- **Internal** is for your own work. In Tradesmen, open the person's menu, choose
+  **Team and margin on their prices**, tick **Internal team member** and save. This affects
+  new awards only. A zero margin alone does not make someone internal. Finishing a team
+  job raises no subcontractor invoice. Ask for payment if needed. Once the work is finished
+  and the customer balance is clear, the job moves to **Complete**.
+- **Subcontractors** tracks both payments. After finishing, check the work photos and
+  request the customer balance if needed. Once the customer has paid, check the invoice
+  and payout. A manual payment to the subcontractor leaves any customer balance visible.
+  **Complete** requires both the customer's balance to be clear and the invoice to be paid.
+
+An award appears immediately. **Booked** means a confirmed job with an agreed visit
+still to come. At the UK visit time it appears under **In progress**. A confirmed job
+without an agreed time goes straight to **In progress**.
+
+The summary counts matching real jobs outside the archive. Received includes early and
+partial payments. Customer balance covers finished work. Scheduled Stripe transfers are
+part of the amount owed to subcontractors. Estimated gross profit uses finished charges
+plus late fees less recorded subcontractor invoice totals. It excludes wages, materials,
+overheads and work without a known charge or cost. In the pipeline tabs, grey totals show
+charges, customer balances in collection columns and invoice totals in the payout column.
+
 ### Finding one tradesman or customer among many
 
 On **Tradesman** or **Customer**, the dark box that says who you are looking as opens a

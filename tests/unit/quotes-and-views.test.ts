@@ -7,7 +7,7 @@ import { createLink, getLink, submitJobViaLink } from "@/server/links";
 import { awardQuote, deleteQuote, getQuote, quoteFor, repairAwards, submitQuote, withdrawQuote } from "@/server/quotes";
 import { deleteTradesman, updateTradesman } from "@/server/tradesmen";
 import { adminFeed, canTradesmanSee, customerFeed, tradeFeed, tradeGate } from "@/server/views";
-import { addJob, addTradesman, JOB, makeDb, NOW, QUOTE, SECRET } from "./helpers";
+import { addJob, addTradesman, JOB, makeDb, NOW, QUOTE, SECRET, usedLink } from "./helpers";
 
 const METRES_PER_MILE = 1609.344;
 
@@ -485,4 +485,15 @@ describe("what the admin can see", () => {
     const seen = adminFeed(db, NOW).jobs[0];
     expect([seen.category, seen.timeframe, seen.status, seen.propertyType]).toEqual(["other", "flexible", "open", null]);
   });
+});
+
+it("keeps team membership and the award's pipeline in admin views only", () => {
+  const db = makeDb();
+  const { link, job } = usedLink(db);
+  const member = updateTradesman(db, addTradesman(db).row.id, { teamMember: true }, NOW);
+  awardQuote(db, job.id, quote(db, job, member).id, NOW);
+  expect(adminFeed(db, NOW).jobs[0].teamJob).toBe(true);
+  for (const feed of [tradeFeed(db, member, NOW), customerFeed(db, link, NOW)]) {
+    expect(JSON.stringify(feed)).not.toMatch(/teamMember|teamJob|team_member|team_job/);
+  }
 });

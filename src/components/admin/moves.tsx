@@ -28,6 +28,7 @@ export const tradeLabel = (quote: QuoteDTO | undefined): string => quote?.trades
 
 /** What the tradesman is to be paid for a job, in pence: from the invoice once there is one, from the accepted price until then. */
 export function costOf(job: AdminJob): number | null {
+  if (job.teamJob || job.internal) return 0;
   if (job.invoice) return job.invoice.totalPence;
   const winner = winnerOf(job);
   return winner ? invoiceTotals(winner.amountPence, winner.vatMode).totalPence : null;

@@ -766,6 +766,11 @@ const MIGRATIONS: string[] = [
   INSERT INTO meta (key, value) VALUES ('payouts_from', CAST(CAST(strftime('%s', 'now') AS INTEGER) * 1000 AS TEXT))
     ON CONFLICT(key) DO NOTHING;
   `,
+  // Keep the team decision with the award. Editing a profile must never erase an existing debt.
+  `
+  ALTER TABLE tradesmen ADD COLUMN team_member INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE jobs ADD COLUMN team_job INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export type BioCheckRow = {
@@ -918,6 +923,7 @@ export type JobRow = {
   /** `YYYY-MM-DD`. */
   payment_due_on: string | null;
   /** When it was marked as done by the business itself (the Internal column): no tradesman is paid for it. */
+  team_job: number;
   internal_at: number | null;
   late_fee_pence: number;
   late_fee_note: string;
@@ -1077,6 +1083,7 @@ export type TradesmanRow = {
   /** Set when they signed themselves up from the home page rather than being added by the admin. */
   self_joined_at: number | null;
   /** Their own margin; null follows the usual one. */
+  team_member: number;
   margin_percent: number | null;
   /** When Stripe confirmed their ID matched a live selfie; null if it hasn't. */
   bio_verified_at: number | null;

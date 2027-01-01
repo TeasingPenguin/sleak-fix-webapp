@@ -340,7 +340,7 @@ describe("how long anything is kept", () => {
 
   it("clears out a file no record points at, once it is plainly not on its way to having one", async () => {
     const { db, root, dan, send } = setup();
-    const kept = await send("document");
+    const kept = await send("document", Date.now());
     const orphan = await writeIdFile(root, SECRET, dan.id, "face", jpeg("an upload that was cut off"));
     writeFileSync(path.join(root, "notes.txt"), "not one of ours");
 

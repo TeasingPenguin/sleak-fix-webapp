@@ -190,7 +190,7 @@ export async function checkStripeLink(db: Db, tradesmanId: string, options: Outs
 /* -------------------------------- the plan -------------------------------- */
 
 export type PlanInput = {
-  job: Pick<JobRow, "status" | "internal_at" | "is_demo" | "customer_price_pence" | "late_fee_pence">;
+  job: Pick<JobRow, "status" | "internal_at" | "is_demo" | "customer_price_pence" | "late_fee_pence"> & { team_job?: number };
   invoice: Pick<InvoiceRow, "status" | "created_at"> | undefined;
   tradesman: Pick<TradesmanRow, "name" | "business_name" | "stripe_account_id" | "stripe_ready_at"> | undefined;
   payments: CustomerPaymentRow[];
@@ -202,7 +202,7 @@ export type PlanInput = {
 /** Whether a job's invoice would be paid by itself now, and if not, why not, in the admin's words. */
 export function planOf(input: PlanInput): { ready: true; clearedAt: number } | { ready: false; reason: string } {
   const { job, invoice, tradesman, payments, photos, now } = input;
-  if (job.internal_at != null) return { ready: false, reason: "Internal job: there's nobody to pay." };
+  if (job.team_job || job.internal_at != null) return { ready: false, reason: "Internal job: there's nobody to pay." };
   if (job.status !== "completed") return { ready: false, reason: "Not finished yet." };
   if (job.is_demo === 1) return { ready: false, reason: "A demo job is never paid out." };
   if (!invoice) return { ready: false, reason: "There's no invoice for this job." };
@@ -263,7 +263,7 @@ export function planPayouts(db: Db, now: number): void {
   const candidates = db
     .prepare(
       `SELECT j.*, i.id AS invoice_ref FROM jobs j JOIN invoices i ON i.job_id = j.id
-       WHERE j.status = 'completed' AND j.internal_at IS NULL AND j.is_demo = 0 AND i.status = 'due'
+       WHERE j.status = 'completed' AND j.internal_at IS NULL AND j.team_job = 0 AND j.is_demo = 0 AND i.status = 'due'
          AND NOT EXISTS (SELECT 1 FROM trade_payouts p WHERE p.invoice_id = i.id AND p.status NOT IN ('cancelled', 'reversed'))`,
     )
     .all() as (JobRow & { invoice_ref: string })[];
@@ -297,7 +297,7 @@ export async function learnClearance(db: Db, options: Outside): Promise<void> {
     .prepare(
       `SELECT p.* FROM customer_payments p JOIN jobs j ON j.id = p.job_id
        WHERE p.method = 'card' AND p.status = 'paid' AND p.cleared_at IS NULL AND p.is_demo = 0 AND p.payment_ref LIKE 'pi\\_%' ESCAPE '\\'
-         AND j.status = 'completed' AND j.internal_at IS NULL
+         AND j.status = 'completed' AND j.internal_at IS NULL AND j.team_job = 0
          AND EXISTS (SELECT 1 FROM invoices i WHERE i.job_id = j.id AND i.status = 'due')
          AND (p.checked_at IS NULL OR p.checked_at < ?)
        ORDER BY p.paid_at LIMIT 10`,
@@ -329,7 +329,7 @@ function sendProblem(db: Db, row: TradePayoutRow, now: number): string | null {
   if (invoice.status === "paid") return "The invoice has already been paid.";
   const job = invoice.job_id ? (db.prepare("SELECT * FROM jobs WHERE id = ?").get(invoice.job_id) as JobRow | undefined) : undefined;
   if (!job) return "The job is no longer there.";
-  if (job.internal_at != null) return "Internal job: there's nobody to pay.";
+  if (job.team_job || job.internal_at != null) return "Internal job: there's nobody to pay.";
   if (job.is_demo === 1) return "A demo job is never paid out.";
   const tradesman = db.prepare("SELECT * FROM tradesmen WHERE id = ?").get(invoice.tradesman_id) as TradesmanRow | undefined;
   if (!tradesman?.stripe_account_id || tradesman.stripe_ready_at == null) return "They can't be paid by Stripe until they've finished linking it.";
@@ -538,7 +538,7 @@ export async function payNowByStripe(db: Db, jobId: string, input: { withoutPhot
   const invoice = jobInvoice(db, jobId);
   if (invoice.status === "paid") throw conflict("That invoice has already been paid.", "already_paid");
   const job = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as JobRow;
-  if (job.internal_at != null) throw conflict("This is an internal job, done by you, so there's nobody to pay.", "internal_job");
+  if (job.team_job || job.internal_at != null) throw conflict("This is an internal job, done by you, so there's nobody to pay.", "internal_job");
   if (job.is_demo === 1) throw conflict("A demo job can't be paid by Stripe: the site takes real money.", "demo_job");
   // Ask Stripe afresh if they had started linking but weren't ready the last time anybody looked.
   await checkStripeLink(db, invoice.tradesman_id, options);

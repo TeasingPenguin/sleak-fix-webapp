@@ -238,7 +238,7 @@ export function changeScope(db: Db, id: string, scope: { scopeIn: string; scopeO
  * every right-hand side from the row as it was, so the order here is safe.)
  */
 export const FORGET_WINNER =
-  "awarded_quote_id = NULL, accepted_by = NULL, customer_price_pence = CASE WHEN accepted_at IS NULL THEN customer_price_pence ELSE NULL END, accepted_at = NULL, " +
+  "team_job = 0, awarded_quote_id = NULL, accepted_by = NULL, customer_price_pence = CASE WHEN accepted_at IS NULL THEN customer_price_pence ELSE NULL END, accepted_at = NULL, " +
   // And what hung on that agreement: whether work may start early, and anything being asked for. What has been paid is a fact, and stays.
   "early_start = NULL, legacy_terms = 0, payment_asked_at = NULL, payment_due_on = NULL, late_fee_pence = 0, late_fee_note = '', " +
   // The day agreed and the work sent in were between the customer and that tradesman.
@@ -277,6 +277,9 @@ export function setJobStatus(db: Db, id: string, status: JobStatus, now: number,
       // No longer finished, it's no longer an internal job either; archiving keeps it, for when the job comes back.
       const notInternal = status !== "completed" && status !== "archived" ? ", internal_at = NULL" : "";
       db.prepare(`UPDATE jobs SET status = ?, archived_from = ?, status_changed_at = ?, updated_at = ?${unfinished}${notInternal} WHERE id = ?`).run(status, archivedFrom, now, now, id);
+    }
+    if (status === "completed" && job.team_job) {
+      db.prepare("UPDATE jobs SET internal_at = COALESCE(internal_at, ?) WHERE id = ?").run(now, id);
     }
     const verb: Record<JobStatus, string> = {
       open: job.status === "paused" && !job.awarded_quote_id ? "put live" : "reopened",

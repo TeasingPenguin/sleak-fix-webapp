@@ -411,7 +411,7 @@ function TradesmanCard({
             Payment details
           </MenuItem>
           <MenuItem icon={<Percent className="size-4" />} hint={t.marginPercent == null ? `Usual, ${formatPercent(usualMargin)}` : `Their own, ${formatPercent(t.marginPercent)}`} onSelect={() => setEditingMargin(true)} testId="trade-margin-item">
-            Margin on their prices
+            Team and margin on their prices
           </MenuItem>
           <MenuSeparator />
           <MenuItem icon={<KeyRound className="size-4" />} hint="The old PIN stops working" onSelect={() => setConfirm("pin")} testId="new-pin">
@@ -439,6 +439,7 @@ function TradesmanCard({
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         {!t.active && <Badge tone="neutral">Switched off</Badge>}
+        {t.teamMember && <Badge tone="neutral">Internal team</Badge>}
         {t.marginPercent != null && <Badge tone="neutral">Margin {formatPercent(t.marginPercent)}</Badge>}
         {locked && (
           <Badge tone="red">Locked · {untilLabel(t.lockedUntil as number, now).replace("in ", "")} left</Badge>
@@ -459,7 +460,7 @@ function TradesmanCard({
           </span>
         </button>
         <TradesDialog open={editingTrades} onClose={() => setEditingTrades(false)} url={`/api/t/${t.urlKey}/trades`} trades={t.trades} own={false} onSaved={refresh} />
-        <TradeMarginDialog open={editingMargin} tradesman={{ id: t.id, name: t.businessName || t.name, marginPercent: t.marginPercent }} usual={usualMargin} onClose={() => setEditingMargin(false)} onSaved={refresh} />
+        <TradeMarginDialog open={editingMargin} tradesman={{ id: t.id, name: t.businessName || t.name, marginPercent: t.marginPercent, teamMember: t.teamMember }} usual={usualMargin} onClose={() => setEditingMargin(false)} onSaved={refresh} />
       </div>
 
       <p className="mt-2 text-[12px] text-zinc-500">

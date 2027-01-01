@@ -7,6 +7,7 @@ import type { AdminJob, TradesmanDTO } from "@/lib/types";
 
 function tradesman(over: Partial<TradesmanDTO> & { id: string; name: string }): TradesmanDTO {
   return {
+    teamMember: false,
     urlKey: `${over.id}-key`,
     marginPercent: null,
     bioVerified: false,

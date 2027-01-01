@@ -644,6 +644,8 @@ describe("paying early, from acceptance", () => {
     expect(getPayment(db, paymentId)?.status).toBe("paid");
     // The admin sees it, and finishing the job later asks for nothing more.
     expect(adminFeed(db, NOW).jobs[0].bill).toMatchObject({ paidPence: 13_300, duePence: 0 });
+    moveJob(db, job.id, "completed", { now: NOW + 2000 });
+    expect(requireJob(db, job.id).payment_asked_at).toBeNull();
   });
 
   it("isn't offered on a job the admin accepted for them until they've agreed the terms themselves", () => {

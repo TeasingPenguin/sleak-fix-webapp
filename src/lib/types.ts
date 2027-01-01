@@ -638,6 +638,7 @@ export type AdminJob = JobCommon & {
   /** For an archived job, the status it had before. */
   archivedFrom: string | null;
   /** Done by the business itself: the Internal column, with no tradesman to pay (Jordan, 11 December 2026). */
+  teamJob: boolean;
   internal: boolean;
   /** Paying the tradesman through Stripe Connect (payouts.ts; Jordan, 11 December 2026). Null when there's no invoice. Admin only. */
   payout: PayoutDTO | null;
@@ -928,6 +929,7 @@ export type CustomerLinkDTO = {
 };
 
 export type TradesmanDTO = {
+  teamMember: boolean;
   id: string;
   /** A margin of their own (0 for the business's own work); null follows the usual one. */
   marginPercent: number | null;

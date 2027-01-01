@@ -49,7 +49,7 @@ test("a tradesman's feed never contains a customer's identity or real location",
   expect(metres).toBeGreaterThan(170);
   expect(metres).toBeLessThan(430);
 
-  for (const secret of ["Edith", "Testcase", "07700 900444", "edith@example.com", "9 Secret Lane", "M1 1AE", "ZEBRA", "Private note"]) {
+  for (const secret of ["teamMember", "teamJob", "Edith", "Testcase", "07700 900444", "edith@example.com", "9 Secret Lane", "M1 1AE", "ZEBRA", "Private note"]) {
     expect(body, `leaked ${secret}`).not.toContain(secret);
   }
   // Nor anything about the demo customers, or other tradesmen and their prices.
@@ -349,7 +349,7 @@ test("a customer's account lists their own jobs and can't see anybody else's, or
   expect(body.jobs.map((j) => j.id)).toEqual([mineJob.id]);
   expect(body.jobs[0]).toMatchObject({ status: "in_progress", awardedTo: "Pricer Plumbing", quoteCount: 1 });
   const text = JSON.stringify(body);
-  for (const secret of ["45600", "88800", "07700 900388", "Otto", "77 Hidden Way", otherJob.id, "adminNotes", "invoice"]) expect(text, secret).not.toContain(secret);
+  for (const secret of ["teamMember", "teamJob", "45600", "88800", "07700 900388", "Otto", "77 Hidden Way", otherJob.id, "adminNotes", "invoice"]) expect(text, secret).not.toContain(secret);
 
   // Otto's link is his, not hers: being signed in doesn't make another customer's link any more open.
   const stranger = (await (await api.get(`/api/c/${theirLink.token}`)).json()) as { account: string };

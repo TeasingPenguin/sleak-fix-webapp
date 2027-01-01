@@ -365,3 +365,29 @@ test.describe("the board", () => {
     await expect(page.getByTestId("unmark-internal")).toBeVisible();
   });
 });
+
+test("team and subcontractor awards appear on separate boards", async ({ admin, adminPage: page }) => {
+  const trade = await createTradesman(admin, "Sam Team", "Own team");
+  expect((await admin.patch(`/api/admin/tradesmen/${trade.id}`, { data: { teamMember: true } })).ok()).toBe(true);
+  const job = await createJob(admin, "Pipeline team repair");
+  const quoteId = await addPrice(admin, job.id, trade.id, 15000);
+  await moveJob(admin, job.id, "awarded", { quoteId });
+  await awardedJob(admin, "Pipeline outside repair", "Vic Outside", "Outside repairs");
+  await createJob(admin, "Pipeline new repair");
+  await openBoard(page);
+  const tabs = page.getByRole("navigation", { name: "Job pipelines" });
+  for (const [tab, title] of [["Internal", "Pipeline team repair"], ["Subcontractors", "Pipeline outside repair"], ["Incoming", "Pipeline new repair"]]) {
+    await tabs.getByText(tab, { exact: true }).click();
+    const cards = page.locator("[data-step] button").filter({ hasText: "Pipeline " });
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText(title);
+  }
+});
+
+test("the admin can bring selected in-progress awards onto the team without completing them", async ({ admin }) => {
+  const { job, trade } = await awardedJob(admin, "Active team work", "Pat Team", "Business team");
+  await moveJob(admin, job.id, "in_progress");
+  const response = await admin.patch(`/api/admin/tradesmen/${trade.id}`, { data: { teamMember: true, teamJobIds: [job.id] } });
+  expect(response.ok()).toBe(true);
+  expect(await jobIn(admin, job.id)).toMatchObject({ teamJob: true, status: "in_progress", invoice: null });
+});

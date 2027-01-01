@@ -65,7 +65,7 @@ export function ensureInvoice(db: Db, job: JobRow, now: number, actor: Actor = "
   if (!job.awarded_quote_id) return existing ?? null;
   // Internal: the business did it itself, so nobody is owed for it (Jordan, 11 December 2026). This is what
   // stops a double payment: with no invoice, there is nothing to pay, by hand or by any payout added later.
-  if (job.internal_at != null) return existing ?? null;
+  if (job.team_job || job.internal_at != null) return null;
   const quote = db.prepare("SELECT * FROM quotes WHERE id = ?").get(job.awarded_quote_id) as QuoteRow | undefined;
   if (!quote) return existing ?? null;
   // Already invoiced for whoever has the job now: nothing to do.
@@ -116,8 +116,8 @@ export function payInvoice(db: Db, id: string, payment: { paidAt: number; ref: s
   const sending = db.prepare("SELECT id FROM trade_payouts WHERE invoice_id = ? AND status = 'sending'").get(id) as { id: string } | undefined;
   if (sending && sending.id !== payment.payout) throw conflict("A Stripe payout to them is going through right now. Try again in a minute.", "payout_sending");
   // An internal job's work was the business's own: never pay a tradesman for it, whatever invoice is about.
-  const internal = db.prepare("SELECT internal_at FROM jobs WHERE id = ?").get(invoice.job_id) as { internal_at: number | null } | undefined;
-  if (internal?.internal_at != null) throw conflict("This is an internal job, done by you, so there's nobody to pay. Move it back to Completed first if that was a mistake.", "internal_job");
+  const internal = db.prepare("SELECT internal_at, team_job FROM jobs WHERE id = ?").get(invoice.job_id) as { team_job: number; internal_at: number | null } | undefined;
+  if (internal?.team_job || internal?.internal_at != null) throw conflict("This is an internal job, done by you, so there's nobody to pay. Move it back to Completed first if that was a mistake.", "internal_job");
   const photos = workPhotoCount(db, invoice.job_id, invoice.tradesman_id);
   if (!photosIn(photos) && !payment.withoutPhotos) {
     const missing = photos.before === 0 && photos.after === 0 ? "before or after photos" : photos.before === 0 ? "before photos" : "after photos";
